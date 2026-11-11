@@ -1,0 +1,291 @@
+from __future__ import annotations
+
+import argparse
+import importlib.metadata
+import json
+import platform
+import sys
+import time
+from pathlib import Path
+
+import mujoco
+import numpy as np
+
+from . import __version__
+from .logging import save_run
+from .model import write_xml
+from .params import load_config, resolved_config
+from .readiness import preflight_report
+from .scenarios import SCENARIOS, scenario_command
+from .sim.cpu_backend import CpuROV
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG = ROOT / "configs" / "bluerov2_reference.yaml"
+
+
+def _config(path: str | None):
+    cfg_path = Path(path).resolve() if path else DEFAULT_CONFIG
+    return cfg_path, load_config(cfg_path)
+
+
+def doctor(args: argparse.Namespace) -> int:
+    report = {
+        "project_version": __version__,
+        "python": sys.version,
+        "platform": platform.platform(),
+        "mujoco": mujoco.__version__,
+        "cuda_requested": args.gpu,
+        "packages": {},
+    }
+    for name in ("mujoco-warp", "warp-lang", "mjlab", "viser", "numpy"):
+        try:
+            report["packages"][name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            report["packages"][name] = "not installed"
+    if args.gpu:
+        try:
+            import mujoco_warp as mjw
+            import warp as wp
+
+            model = mujoco.MjModel.from_xml_string(
+                '<mujoco><worldbody><body><freejoint/><geom type="sphere" size=".1" mass="1"/></body></worldbody></mujoco>'
+            )
+            wp.init()
+            with wp.ScopedDevice("cuda:0"):
+                wm = mjw.put_model(model)
+                wd = mjw.make_data(model, nworld=2)
+                mjw.step(wm, wd)
+                wp.synchronize()
+                report["gpu_kernel"] = "passed"
+                report["gpu_device"] = str(wp.get_device("cuda:0"))
+        except Exception as exc:  # noqa: BLE001 - report optional GPU diagnostics verbatim.
+            report["gpu_kernel"] = f"FAILED: {type(exc).__name__}: {exc}"
+            print(json.dumps(report, indent=2))
+            return 1
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+def simulate(scenario: str, duration: float, cfg_path: Path, cfg, realtime: bool = False):
+    return simulate_backend(scenario, duration, cfg_path, cfg, "cpu", realtime)
+
+
+def simulate_backend(
+    scenario: str, duration: float, cfg_path: Path, cfg, backend: str, realtime: bool = False
+):
+    if backend == "gpu":
+        from .sim.mjlab_backend import MjWarpROV
+
+        sim = MjWarpROV(cfg, num_envs=1)
+    else:
+        sim = CpuROV(cfg)
+    states = []
+    count = int(np.ceil(duration * cfg.control_hz))
+    start = time.perf_counter()
+    for _ in range(count):
+        command = scenario_command(scenario, sim.time, cfg, sim.state())
+        sim.step(command)
+        state = sim.state()
+        state.update(
+            action_left=command.left,
+            action_right=command.right,
+            rail_command_m=command.rail_position,
+            current_world_m_s=np.asarray(
+                cfg.current if command.current_world_m_s is None else command.current_world_m_s
+            ),
+            push_world_n=np.asarray(command.push_world_n),
+        )
+        states.append(state)
+        if realtime:
+            deadline = start + sim.time
+            time.sleep(max(0.0, deadline - time.perf_counter()))
+    return sim, states
+
+
+def demo(args: argparse.Namespace) -> int:
+    cfg_path, cfg = _config(args.config)
+    if args.scenario not in SCENARIOS:
+        raise ValueError(f"scenario must be one of {SCENARIOS}")
+    duration = args.duration
+    if duration is None:
+        duration = {
+            "pitch-dive": 14.0,
+            "rail-characterization": 24.0,
+        }.get(args.scenario, 8.0)
+    if args.backend == "gpu":
+        from .sim.mjlab_backend import MjWarpROV
+
+        sim = MjWarpROV(cfg, num_envs=1)
+    else:
+        sim = CpuROV(cfg)
+    out_root = Path(args.output).resolve() if args.output else ROOT / "outputs"
+    out_root.mkdir(parents=True, exist_ok=True)
+    xml_path = out_root / f"{cfg_path.stem}_compiled_source.xml"
+    write_xml(cfg, str(xml_path))
+    _, states = simulate_backend(
+        args.scenario, duration, cfg_path, cfg, args.backend, args.realtime
+    )
+    out = save_run(
+        out_root,
+        args.scenario,
+        cfg_path,
+        states,
+        {
+            "backend": "mujoco_cpu" if args.backend == "cpu" else "mujoco_warp_cuda",
+            "mujoco_version": mujoco.__version__,
+            "timestep_s": cfg.timestep,
+            "control_hz": cfg.control_hz,
+            "seed": cfg.seed,
+            "provenance": cfg.provenance,
+            "added_mass_model": cfg.added_mass_model,
+            "claim": (
+                "published reference-model reproduction"
+                if cfg.provenance.get("status") == "published_vehicle_reference"
+                else "provisional design-profile run; custom vehicle parameters are not calibrated"
+            ),
+        },
+    )
+    print(f"Saved run: {out}")
+    if args.viewer:
+        from .viewer import run_viewer
+
+        run_viewer(sim, cfg, args.scenario, duration, not args.fast, args.port)
+    return 0
+
+
+def validate(args: argparse.Namespace) -> int:
+    _cfg_path, cfg = _config(args.config)
+    if args.backend == "gpu":
+        from .sim.mjlab_backend import MjWarpROV
+
+        gpu = MjWarpROV(cfg, num_envs=32)
+        cpu = CpuROV(cfg)
+        for _ in range(round(5.0 * cfg.control_hz)):
+            cmd = scenario_command("forward-turn", cpu.time, cfg)
+            cpu.step(cmd)
+            gpu.step(cmd)
+        gpu_state = gpu.state(0)
+        position_error = float(np.linalg.norm(cpu.position - gpu_state["position_world_m"]))
+        from .frames import quaternion_angle_error
+
+        attitude_error = float(
+            np.rad2deg(quaternion_angle_error(cpu.quaternion, gpu_state["quaternion_wxyz"]))
+        )
+        report = {
+            "backend": "mujoco_warp_cuda",
+            "num_envs": gpu.num_envs,
+            "device": gpu.device,
+            "duration_s": 5.0,
+            "position_error_cpu_gpu_m": position_error,
+            "attitude_error_cpu_gpu_deg": attitude_error,
+            "pass": bool(position_error < 0.01 and attitude_error < 0.5),
+        }
+        out = ROOT / "outputs" / "validation_gpu.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(json.dumps(report, indent=2))
+        return 0 if report["pass"] else 1
+    if cfg.provenance.get("status") != "published_vehicle_reference":
+        raise ValueError(
+            "The independent CPU validation oracle covers only the published "
+            "BlueROV2 reference profile, not custom design profiles"
+        )
+    from .validation import reference_report
+
+    report = reference_report(cfg)
+    out = ROOT / "outputs" / "validation_reference.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    return 0 if report["passed"] else 1
+
+
+def preflight(args: argparse.Namespace) -> int:
+    cfg_path, cfg = _config(args.config)
+    report = preflight_report(cfg, resolved_config(cfg_path))
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+def benchmark(args: argparse.Namespace) -> int:
+    cfg_path, cfg = _config(args.config)
+    records = []
+    for n in args.num_envs:
+        if args.backend == "gpu":
+            from .sim.mjlab_backend import MjWarpROV
+
+            sim = MjWarpROV(cfg, num_envs=n)
+            sim.step(scenario_command("forward-turn", sim.time, cfg))  # warm kernels before timing
+            start = time.perf_counter()
+            for _ in range(args.steps):
+                sim.step(scenario_command("forward-turn", sim.time, cfg))
+            elapsed = time.perf_counter() - start
+            records.append(
+                {
+                    "num_envs": n,
+                    "control_steps_each": args.steps,
+                    "elapsed_s": elapsed,
+                    "transitions_per_second": n * args.steps / elapsed,
+                    "backend": "mujoco_warp_cuda",
+                }
+            )
+            continue
+        sims = [CpuROV(cfg) for _ in range(n)]
+        start = time.perf_counter()
+        for _ in range(args.steps):
+            for sim in sims:
+                sim.step(scenario_command("forward-turn", sim.time, cfg))
+        elapsed = time.perf_counter() - start
+        records.append(
+            {
+                "num_envs": n,
+                "control_steps_each": args.steps,
+                "elapsed_s": elapsed,
+                "transitions_per_second": n * args.steps / elapsed,
+                "backend": "cpu_sequential_reference",
+            }
+        )
+    print(json.dumps({"config": str(cfg_path), "results": records}, indent=2))
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="rov-sim")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser(
+        "doctor", help="Check installed packages and optionally execute a GPU kernel"
+    )
+    p.add_argument("--gpu", action="store_true")
+    p.set_defaults(func=doctor)
+    p = sub.add_parser("validate", help="Run basic model checks")
+    p.add_argument("--backend", choices=("cpu", "gpu"), default="cpu")
+    p.add_argument("--config")
+    p.set_defaults(func=validate)
+    p = sub.add_parser("preflight", help="Summarize a profile before implementing controllers")
+    p.add_argument("--config")
+    p.set_defaults(func=preflight)
+    p = sub.add_parser("demo", help="Run a scripted, force-driven scenario")
+    p.add_argument("--scenario", choices=SCENARIOS, default="forward-turn")
+    p.add_argument("--backend", choices=("cpu", "gpu"), default="cpu")
+    p.add_argument("--config")
+    p.add_argument("--duration", type=float)
+    p.add_argument("--viewer", action="store_true")
+    p.add_argument(
+        "--fast", action="store_true", help="Run the viewer scenario without real-time pacing"
+    )
+    p.add_argument("--realtime", action="store_true", help="Pace a headless demo to real time")
+    p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--output")
+    p.set_defaults(func=demo)
+    p = sub.add_parser("benchmark", help="Measure CPU or GPU throughput after warmup")
+    p.add_argument("--num-envs", type=int, nargs="+", default=[1])
+    p.add_argument("--steps", type=int, default=100)
+    p.add_argument("--backend", choices=("cpu", "gpu"), default="cpu")
+    p.add_argument("--config")
+    p.set_defaults(func=benchmark)
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

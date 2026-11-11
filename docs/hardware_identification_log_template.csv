@@ -1,0 +1,1 @@
+session_id,trial_id,test_type,time_s,depth_m,battery_voltage_v,battery_current_a,motor_id,normalized_command,esc_signal_us,thrust_force_n,rail_step_direction,rail_step_rate_steps_s,rail_limit_min,rail_limit_max,rail_position_m,rail_pitch_rad,position_x_m,position_y_m,position_z_m,attitude_roll_rad,attitude_pitch_rad,attitude_yaw_rad,measurement_valid,notes

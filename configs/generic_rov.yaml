@@ -1,0 +1,22 @@
+# Design variant on the published reference hull, NOT a validated model of our ROV.
+extends: bluerov2_reference.yaml
+provenance:
+  status: design_variant_unmeasured
+  vehicle: Published BlueROV2 hull with hypothetical two-thruster/moving-mass layout
+  design_changes: two horizontal thrusters and a 0.7 kg internal mass replacing part of hull mass
+  rail_origin: candidate 0.36 m travel within the 0.46 m hull envelope; not a hardware measurement
+  applicability: hydrodynamic coefficients apply to the reference hull only; identify our built hull before transfer
+robot:
+  moving_mass:
+    mass_kg: 0.7
+    dimensions_m: [0.062, 0.04, 0.036]
+    range_m: [-0.18, 0.18]
+    reference_slew_m_s: 0.08
+    servo_kp_n_m: 30.0
+    servo_kv_n_s_m: 5.0
+    servo_max_force_n: 10.0
+thrusters:
+  - position_body_m: [-0.15, 0.14, 0.0]
+    direction_body: [1.0, 0.0, 0.0]
+  - position_body_m: [-0.15, -0.14, 0.0]
+    direction_body: [1.0, 0.0, 0.0]

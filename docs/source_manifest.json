@@ -1,0 +1,53 @@
+{
+  "finssim_reference": {
+    "repository": "https://github.com/IWIN-FINS/FinsSimIsaacLab",
+    "commit": "67652ea3994f0d6bf3204203a07e55c72d555e94",
+    "upstream_path": "source/finssim_isaaclab_tasks/finssim_isaaclab_tasks/physics/core.py",
+    "local_path": "references/finssim/core.py",
+    "sha256": "c0a78924d1a9069379716e461418e7df64aaa1a868a9a2af43d89c29d5b92298",
+    "license": "Apache-2.0",
+    "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "modifications": "none",
+    "scope": "execute matching damping and Coriolis; explicitly record inverse-rotation discrepancy in this pinned helper; no full-platform or pool-data comparison"
+  },
+  "paper": {
+    "doi": "10.3390/jmse10121898",
+    "license": "CC-BY-4.0",
+    "url": "https://vbn.aau.dk/ws/portalfiles/portal/505520780/jmse_10_01898.pdf",
+    "sha256": "d8fea94bdab0196773dde288a2dbcd43b3149f3190235eec9704b71f627cfc3a",
+    "used": "Table A1, Table 5, equations 18, 19 and 20"
+  },
+  "visual_t200": {
+    "repository": "https://github.com/bluerobotics/bluerobotics.github.io",
+    "commit": "114ed909b456f78512255c0a0d1b8ec5284e2477",
+    "author": "Blue Robotics",
+    "license": "CC-BY-SA-4.0 (upstream documentation repository README)",
+    "upstream_path": "thrusters/cad/T200-THRUSTER-R1.STL",
+    "local_path": "src/rov_mjlab/assets/t200/T200-THRUSTER-R1.STL",
+    "sha256": "d92047e8755f28209dd2889493475274c5d4a2162b5a81d01210e54c5ceac796",
+    "license_sha256": "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5",
+    "modifications": "source bytes unchanged; viewer uses a separate display-only LOD, converts mm to m, recenters bounds and rotates +Z onto the actual thruster axis",
+    "display_lod": {
+      "local_path": "src/rov_mjlab/assets/t200/T200-display-lod.STL",
+      "sha256": "2e5317490627467742be749cd49fc0a67e0b84082fa1907ecf52e0bffc0b5fa4",
+      "license": "CC-BY-SA-4.0",
+      "faces": 6000,
+      "method": "trimesh simplify_quadric_decimation / fast-simplification, aggression=7",
+      "generator_versions": {"trimesh": "4.12.2", "fast-simplification": "0.2.0"},
+      "generator": "scripts/build_visual_lod.py",
+      "maximum_bounds_deviation_mm": 0.5,
+      "scope": "visual-only; no physics or actuator parameter changes"
+    },
+    "scope": "visual-only; T200 is manufacturer CAD. Remaining open-frame and rail visuals are schematic. Transparent hull and illustrative internal components are not shown."
+  },
+  "pvs": {
+    "repository": "https://github.com/cybergalactic/PythonVehicleSimulator",
+    "commit": "a93d1938ba1f78f2580c24c73f003091b2f03cd0",
+    "license": "MIT",
+    "upstream_path": "src/python_vehicle_simulator/lib/gnc.py",
+    "local_path": "src/rov_mjlab/_vendor/fossen_gnc.py",
+    "sha256": "2f5c5a8330d411f3ee863eb635faa40f794fd4dc274fe3b0a7a9c3526eb4a476",
+    "license_sha256": "7add264a72e2d41f1c1f573e61ef8bfd3a505cbfcf245b919ae8167067c5f812",
+    "modifications": "none; CPU calls upstream m2c directly; independent reference calls upstream m2c, gvect, Rzyx and Tzyx"
+  }
+}

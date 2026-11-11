@@ -1,0 +1,13 @@
+.venv/
+.tools/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+outputs/
+*.egg-info/
+*.py[cod]
+references/pvs/
+references/cad_candidates/
+/test_showcase.py
+/scripts/debug_gpu_step.py
+/scripts/inspect_warp_data.py

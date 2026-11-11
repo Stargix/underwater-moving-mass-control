@@ -1,0 +1,74 @@
+# von Benzon et al., JMSE 2022, 10(12), 1898; DOI 10.3390/jmse10121898.
+# Numerical values transcribed from Table A1; geometry from Table 5.
+# Paper frame is x forward, y starboard, z down. Internal frame is x forward,
+# y left, z up. Vector conversion is diag(1,-1,-1).
+provenance:
+  status: published_vehicle_reference
+  vehicle: BlueROV2 Heavy (von Benzon et al. 2022)
+  paper_doi: 10.3390/jmse10121898
+  paper_url: https://vbn.aau.dk/ws/portalfiles/portal/505520780/jmse_10_01898.pdf
+  data_license: CC-BY-4.0
+  damping_origin: pool experiments, Table A1
+  added_mass_origin: empirical estimate, Table A1, section 4.3; not measured
+  inertia_origin: CAD, Table A1
+  thruster_origin: equations 18 and 19; normalized voltage input
+  allocation_note: Table A1 reproduced literally, including third horizontal beta=3*pi/4; no silent correction of possible source typo
+  exclusions: tether, surface transition, detailed flow
+robot:
+  mass_kg: 13.5
+  displaced_volume_m3: 0.0134
+  water_density_kg_m3: 1000.0
+  gravity_m_s2: 9.82
+  buoyancy_center_body_m: [0.0, 0.0, 0.01]
+  inertia_diagonal_kg_m2: [0.26, 0.23, 0.37]
+  hull_half_extents_m: [0.23, 0.29, 0.19]
+actuation:
+  model: benzon2022_t200
+thrusters:
+  - position_seed_frd_m: [0.156, 0.111, 0.085]
+    position_angle_rad: 0.0
+    direction_seed_frd: [0.7071067811865476, -0.7071067811865476, 0.0]
+    direction_angle_rad: 0.0
+  - position_seed_frd_m: [0.156, 0.111, 0.085]
+    position_angle_rad: 5.05
+    direction_seed_frd: [0.7071067811865476, -0.7071067811865476, 0.0]
+    direction_angle_rad: 1.5707963267948966
+  - position_seed_frd_m: [0.156, 0.111, 0.085]
+    position_angle_rad: 1.91
+    direction_seed_frd: [0.7071067811865476, -0.7071067811865476, 0.0]
+    direction_angle_rad: 2.356194490192345
+  - position_seed_frd_m: [0.156, 0.111, 0.085]
+    position_angle_rad: 3.141592653589793
+    direction_seed_frd: [0.7071067811865476, -0.7071067811865476, 0.0]
+    direction_angle_rad: 3.141592653589793
+  - position_seed_frd_m: [0.120, 0.218, 0.0]
+    position_angle_rad: 0.0
+    direction_seed_frd: [0.0, 0.0, -1.0]
+    direction_angle_rad: 0.0
+  - position_seed_frd_m: [0.120, 0.218, 0.0]
+    position_angle_rad: 4.15
+    direction_seed_frd: [0.0, 0.0, -1.0]
+    direction_angle_rad: 0.0
+  - position_seed_frd_m: [0.120, 0.218, 0.0]
+    position_angle_rad: 1.01
+    direction_seed_frd: [0.0, 0.0, -1.0]
+    direction_angle_rad: 0.0
+  - position_seed_frd_m: [0.120, 0.218, 0.0]
+    position_angle_rad: 3.141592653589793
+    direction_seed_frd: [0.0, 0.0, -1.0]
+    direction_angle_rad: 0.0
+hydrodynamics:
+  model: benzon2022_fossen
+  added_mass_diagonal: [6.36, 7.12, 18.68, 0.189, 0.135, 0.222]
+  linear_translation_n_per_m_s: [13.7, 0.0, 33.0]
+  quadratic_translation_n_per_m2_s2: [141.0, 217.0, 190.0]
+  linear_rotation_nm_per_rad_s: [0.0, 0.8, 0.0]
+  quadratic_rotation_nm_per_rad2_s2: [1.19, 0.47, 1.5]
+  current_world_m_s: [0.0, 0.0, 0.0]
+simulation:
+  timestep_s: 0.002
+  control_hz: 50.0
+  initial_position_world_m: [0.0, 0.0, -3.0]
+  initial_yaw_rad: 0.0
+  pool_depth_m: 10.0
+  seed: 7
