@@ -6,6 +6,8 @@ studies how to coordinate thrust and pitch during combined turns and depth chang
 The research plan compares nonlinear model predictive control with an anticipatory
 cascade baseline, followed by selected pool experiments.
 
+This branch of the project will also implement reinforcement learning methods to control the robot.
+
 ## Current status
 
 The MuJoCo CPU simulator includes an articulated moving mass, marine loads,
