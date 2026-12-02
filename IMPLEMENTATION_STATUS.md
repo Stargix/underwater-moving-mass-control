@@ -1,5 +1,16 @@
 # Implementation status
 
+Updated 2026-11-12: the executable cascade benchmark now includes the original
+isolated/overlap transitions plus one-revolution helix, matched circle and
+straight-descent controls, and S-turn cases with planar, depth-only, aligned,
+and 2 s offset down/up references. The new path families are available through
+rov-sim track --case ... and scripts/run_cascade_screen.py. One-seed,
+noise-and-delay cascade screens completed for all seven new cases; they are
+execution/reachability screens, not controller evidence or physical validation.
+The dimensions remain provisional. See docs/MANEUVER_BENCHMARK.md for the
+pairing rationale and commands.
+
+
 Updated 2026-11-11: added a profile preflight report, aligned the provisional
 ROV's initial depth with the shared reference, corrected the pitch-dive rail
 target to use the configured stroke, and added a scripted rail-only

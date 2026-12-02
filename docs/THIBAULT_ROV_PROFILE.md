@@ -86,4 +86,4 @@ step counts plus homing, and the effect of missed steps must be measured.
 
 The profile uses the CPU backend. Warp currently supports only the published
 T200 response and should reject this U2 profile rather than silently simulating
-the wrong thruster. No controller or training task is defined here.
+the wrong thruster. The cascade is an initial software baseline; no training task or hardware controller is defined here.

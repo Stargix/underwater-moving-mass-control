@@ -63,12 +63,19 @@ def test_trial_applies_delay_keeps_disturbances_private_and_saves_metadata(tmp_p
         observations.append(obs)
         return Command(0.5, 0.5, 0.02)
 
-    settings = TrialCfg(duration_s=0.4, command_delay_s=0.04, pulses=(Pulse(0.1, 0.04, (0, 3, 0)),))
+    settings = TrialCfg(
+        duration_s=0.4,
+        command_delay_s=0.04,
+        rail_command_delay_s=0.06,
+        pulses=(Pulse(0.1, 0.04, (0, 3, 0)),),
+    )
     result = run_trial(CFG, settings, Maneuver(), controller, controller_name="constant-command")
     assert result.status == "completed"
     assert len(result.states) == 21
     np.testing.assert_array_equal(result.actions[1]["applied_motors"], [0, 0])
     np.testing.assert_array_equal(result.actions[2]["applied_motors"], [0.5, 0.5])
+    assert [row["delayed_rail_command_m"] for row in result.actions[:5]] == [0.0] * 5
+    assert result.actions[5]["delayed_rail_command_m"] == 0.02
     impulse = sum((a["push_world_n"] for a in result.actions), start=np.zeros(3)) / 50
     np.testing.assert_allclose(impulse, [0, 0.12, 0])
     assert all("push_world_n" not in obs and "current_world_m_s" not in obs for obs in observations)

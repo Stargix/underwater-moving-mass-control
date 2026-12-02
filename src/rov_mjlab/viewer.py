@@ -245,3 +245,181 @@ def run_viewer(sim, cfg, scenario, duration, realtime=True, port=8080):
             )
     except KeyboardInterrupt:
         server.stop()
+
+
+def run_trial_viewer(trial, *, realtime=True, port=8080):
+    """Play back the recorded states and commands from a closed-loop trial."""
+    if not trial.states:
+        raise ValueError("Cannot display a trial without recorded states")
+    cfg = trial.vehicle
+    states = trial.states
+    times = np.asarray([state["time_s"] for state in states], dtype=float)
+    positions = np.stack([state["position_world_m"] for state in states])
+    target_positions, _ = trial.reference.preview(times)
+    server = viser.ViserServer(host="127.0.0.1", port=port)
+    server.scene.set_up_direction("+z")
+    origin = np.asarray(cfg.initial_position)
+    render_origin = [origin.copy()]
+    world = server.scene.add_frame("/world", show_axes=False, position=tuple(-origin))
+    server.scene.add_grid(
+        "/world/floor",
+        width=12,
+        height=12,
+        cell_size=1.0,
+        plane="xy",
+        position=tuple(origin + [0, 0, -cfg.pool_depth]),
+    )
+    root = server.scene.add_frame("/rov", show_axes=False)
+    for part in assembly_parts(cfg):
+        server.scene.add_mesh_simple(
+            f"/rov/{part.name}",
+            part.mesh.vertices,
+            part.mesh.faces,
+            color=part.color,
+            side="double",
+            cast_shadow=False,
+            receive_shadow=False,
+        )
+    axes = server.scene.add_frame("/rov/axes", axes_length=0.3, axes_radius=0.004, visible=False)
+    mass = server.scene.add_box(
+        "/rov/moving_mass", dimensions=cfg.moving_dimensions, color=(242, 166, 39)
+    )
+    colors = np.asarray([(44, 190, 255), (255, 164, 45)], dtype=np.uint8)
+    colors = np.repeat(np.repeat(colors[:len(cfg.thrusters)], 3, axis=0)[:, None, :], 2, axis=1)
+    arrows = server.scene.add_line_segments(
+        "/rov/thrust",
+        points=np.zeros((3 * len(cfg.thrusters), 2, 3)),
+        colors=colors,
+        thickness=0.008,
+    )
+    labels = [
+        server.scene.add_label(
+            f"/rov/thrust_label_{i + 1}",
+            f"M{i + 1} 0.0 N",
+            position=tuple(np.asarray(t.position) + [0, 0, 0.075]),
+            font_screen_scale=0.85,
+        )
+        for i, t in enumerate(cfg.thrusters)
+    ]
+    target_segments = np.stack([target_positions[:-1], target_positions[1:]], axis=1)
+    server.scene.add_line_segments(
+        "/world/reference", points=target_segments, colors=(235, 173, 55), thickness=0.004
+    )
+    trail = server.scene.add_line_segments(
+        "/world/trail", points=np.zeros((1, 2, 3)), colors=(42, 172, 207), thickness=0.004
+    )
+    server.gui.add_markdown(
+        f"**Recorded cascade trial**\n\n"
+        f"{cfg.provenance.get('vehicle', 'Two thrusters + moving mass')} · MuJoCo playback\n\n"
+        "Amber: timed reference · Cyan: simulated path · Arrows: recorded motor forces"
+    )
+    playing = server.gui.add_checkbox("Play", False)
+    follow = server.gui.add_checkbox("Follow robot", True)
+    show_axes = server.gui.add_checkbox("Body axes", False)
+    show_thrust = server.gui.add_checkbox("Thrust force arrows", True)
+    restart = server.gui.add_button("Restart playback")
+    home = server.gui.add_button("Reframe camera")
+    slider = server.gui.add_slider(
+        "Playback frame", min=0, max=len(states) - 1, step=1, initial_value=0
+    )
+    info = server.gui.add_markdown("")
+    cursor = {"index": 0, "syncing": False, "home": False}
+
+    @restart.on_click
+    def _restart(event):
+        cursor["index"] = 0
+        trace.clear()
+        playing.value = True
+        cursor["home"] = True
+
+    @home.on_click
+    def _home(event):
+        cursor["home"] = True
+
+    @show_axes.on_update
+    def _axes(event):
+        axes.visible = show_axes.value
+
+    @show_thrust.on_update
+    def _thrust(event):
+        arrows.visible = show_thrust.value
+        for label in labels:
+            label.visible = show_thrust.value
+
+    @slider.on_update
+    def _seek(event):
+        if not cursor["syncing"]:
+            cursor["index"] = int(slider.value)
+
+    @server.on_client_connect
+    def _connect(client):
+        pos = positions[cursor["index"]]
+        client.camera.fov = np.deg2rad(55)
+        reframe_camera(client.camera, pos - render_origin[0])
+        playing.value = True
+
+    print(f"Viser UI: http://127.0.0.1:{server.get_port()}", flush=True)
+    print("Playing the saved closed-loop trajectory. Ctrl+C stops the viewer.", flush=True)
+    trace = []
+    last_index = -1
+    try:
+        while True:
+            start = time.perf_counter()
+            if playing.value and server.get_clients() and cursor["index"] < len(states) - 1:
+                cursor["index"] += 1
+            elif cursor["index"] >= len(states) - 1:
+                playing.value = False
+            index = int(np.clip(cursor["index"], 0, len(states) - 1))
+            state = states[index]
+            pos = positions[index]
+            render_origin[0] = view_origin(pos, render_origin[0], follow.value)
+            with server.atomic():
+                world.position = tuple(-render_origin[0])
+                root.position = tuple(pos - render_origin[0])
+                root.wxyz = tuple(state["quaternion_wxyz"])
+                mass.position = (state["rail_position_m"], 0, 0)
+                arrows.points = thrust_arrow_geometry(cfg.thrusters, state["thrust_n"])
+                if index < last_index:
+                    trace.clear()
+                if index != last_index:
+                    trace.append(pos.copy())
+                    last_index = index
+                if len(trace) > 1:
+                    trail.points = np.stack([np.asarray(trace[:-1]), np.asarray(trace[1:])], axis=1)
+                if cursor["home"]:
+                    for client in server.get_clients().values():
+                        reframe_camera(client.camera, pos - render_origin[0])
+                    cursor["home"] = False
+                cursor["syncing"] = True
+                slider.value = index
+                cursor["syncing"] = False
+            if index % 5 == 0:
+                target = target_positions[index]
+                error = pos - target
+                angles = np.rad2deg(state["roll_pitch_yaw_rad"])
+                forces = " · ".join(
+                    f"M{i + 1} {value:+.1f} N" for i, value in enumerate(state["thrust_n"])
+                )
+                for i, value in enumerate(state["thrust_n"]):
+                    labels[i].text = f"M{i + 1} {value:+.1f} N"
+                diagnostic_index = index - 1
+                diagnostic = (
+                    trial.controller_log[diagnostic_index]
+                    if 0 <= diagnostic_index < len(trial.controller_log)
+                    else {}
+                )
+                info.content = (
+                    f"**{times[index]:.2f}/{times[-1]:.1f} s** · "
+                    f"{'playing' if playing.value else 'paused'}\n\n"
+                    f"Depth: {-pos[2]:.2f} m · pitch: {angles[1]:.1f}° · yaw: {angles[2]:.1f}°\n\n"
+                    f"Depth error: {error[2] * 100:+.1f} cm · "
+                    f"position error: {np.linalg.norm(error) * 100:.1f} cm\n\n"
+                    f"Weight position: {state['rail_position_m'] * 100:+.1f} cm · "
+                    f"motor forces: {forces}\n\n"
+                    f"Pitch target: {np.rad2deg(diagnostic.get('pitch_command_rad', 0)):.1f}° · "
+                    f"rail limit: {diagnostic.get('rail_saturated', False)}"
+                )
+            frame_period = 1 / cfg.control_hz if realtime else 0.01
+            time.sleep(max(0.001, frame_period - (time.perf_counter() - start)))
+    except KeyboardInterrupt:
+        server.stop()

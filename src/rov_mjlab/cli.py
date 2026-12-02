@@ -6,17 +6,21 @@ import json
 import platform
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import mujoco
 import numpy as np
 
 from . import __version__
+from .experiments import TrialCfg, grid_aligned_duration, run_trial, save_trial
 from .logging import save_run
 from .model import write_xml
 from .params import load_config, resolved_config
 from .readiness import preflight_report
+from .references import MANEUVER_BENCHMARK_CASES, RetimedManeuver, make_maneuver_benchmark
 from .scenarios import SCENARIOS, scenario_command
+from .sensors import SensorCfg
 from .sim.cpu_backend import CpuROV
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -207,6 +211,54 @@ def preflight(args: argparse.Namespace) -> int:
     return 0
 
 
+def track(args: argparse.Namespace) -> int:
+    """Run a deterministic maneuver-benchmark case with the cascade baseline."""
+    _cfg_path, cfg = _config(args.config)
+    reference = make_maneuver_benchmark(args.case, tuple(cfg.initial_position))
+    if args.speed is not None:
+        reference = RetimedManeuver(reference, args.speed)
+    duration = args.duration
+    if duration is None:
+        duration = grid_aligned_duration(reference.duration_s, cfg.control_hz)
+    from .controllers import CascadeController
+
+    controller = CascadeController(cfg)
+    trial = run_trial(
+        cfg,
+        TrialCfg(
+            duration_s=duration,
+            seed=args.seed,
+            sensors=SensorCfg(
+                position_delay_s=args.position_delay,
+                position_std_m=args.position_noise,
+                attitude_std_rad=args.attitude_noise,
+                encoder_std_m=args.encoder_noise,
+            ),
+            command_delay_s=args.command_delay,
+            computation_latency_s=args.computation_latency,
+            tracking_tolerance_m=args.success_tolerance,
+        ),
+        reference,
+        controller,
+        controller_name="cascade_maneuver_benchmark_v5",
+    )
+    output = (
+        Path(args.output).resolve()
+        if args.output
+        else ROOT / "outputs" / "trials" /
+        datetime.now(UTC).strftime(f"cascade_{args.case}_%Y%m%dT%H%M%S_%fZ")
+    )
+    save_trial(trial, output)
+    print(json.dumps({"output": str(output), **trial.metrics()}, indent=2))
+    if trial.status != "completed":
+        return 1
+    if args.viewer:
+        from .viewer import run_trial_viewer
+
+        run_trial_viewer(trial, realtime=not args.fast, port=args.port)
+    return 0
+
+
 def benchmark(args: argparse.Namespace) -> int:
     cfg_path, cfg = _config(args.config)
     records = []
@@ -264,6 +316,26 @@ def main() -> int:
     p = sub.add_parser("preflight", help="Summarize a profile before implementing controllers")
     p.add_argument("--config")
     p.set_defaults(func=preflight)
+    p = sub.add_parser(
+        "track", help="Run a fixed, literature-motivated maneuver benchmark case"
+    )
+    p.add_argument("--config")
+    p.add_argument("--case", choices=MANEUVER_BENCHMARK_CASES, default="depth-only")
+    p.add_argument("--speed", type=float, metavar="M/S", help="Retime the same spatial trajectory")
+    p.add_argument("--duration", type=float)
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--position-noise", type=float, default=0.0, metavar="M")
+    p.add_argument("--attitude-noise", type=float, default=0.0, metavar="RAD")
+    p.add_argument("--encoder-noise", type=float, default=0.0, metavar="M")
+    p.add_argument("--position-delay", type=float, default=0.0, metavar="S")
+    p.add_argument("--command-delay", type=float, default=0.0, metavar="S")
+    p.add_argument("--computation-latency", type=float, default=0.0, metavar="S")
+    p.add_argument("--success-tolerance", type=float, metavar="M")
+    p.add_argument("--output", help="New result directory; existing directories are not overwritten")
+    p.add_argument("--viewer", action="store_true", help="Play the recorded trial in the browser")
+    p.add_argument("--fast", action="store_true", help="Play back at 100 frames per second")
+    p.add_argument("--port", type=int, default=8080)
+    p.set_defaults(func=track)
     p = sub.add_parser("demo", help="Run a scripted, force-driven scenario")
     p.add_argument("--scenario", choices=SCENARIOS, default="forward-turn")
     p.add_argument("--backend", choices=("cpu", "gpu"), default="cpu")

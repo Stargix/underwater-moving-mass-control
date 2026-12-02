@@ -34,7 +34,7 @@ Sources: [paper](https://arxiv.org/abs/2609.23943),
 | CPU branching | `snapshot()` / `restore()` retains integration state, motor memory, rail reference and established current. Different configurations cannot share snapshots. |
 | Episode initialization | CPU and full GPU-batch `reset(qpos=..., qvel=...)`; arbitrary valid attitude, velocity and rail position. |
 | Causal observations | Seeded localization, fused attitude/gyro and encoder proxies; rates, delay, position dropout, filtered finite-difference velocities and sample ages. |
-| Shared task | Smooth position/velocity references and time-indexed preview, no imposed attitude target. Smoothness alone does not prove trackability. |
+| Shared task | Fixed, smooth position/velocity references with time-indexed preview, no imposed attitude target. The benchmark now includes depth-only, depth-reversal, turn-only, and three combined cases with the same rate profiles at separated, partial, and aligned timing. Smoothness alone does not prove trackability. |
 | Disturbances | Runner owns constant current and finite-duration pushes; controller receives no schedule or actual external forces. |
 | Timing | Explicit command-delay FIFO; separate computation durations and missed-deadline counts. |
 | Records | Separate truth, measurements, requested/delayed/clipped commands, actual rail position, configuration, seed, package versions, source digest and failure status. |
@@ -72,13 +72,16 @@ The rail characterization trace exercises the force-limited position-servo
 proxy, not a model of the A4988/stepper. See `PRECONTROL_READINESS.md` for the
 hardware decisions and measurements that remain open.
 
-Controllers, when implemented, will use
-`controller(observation, reference) -> Command` and
-`run_trial(vehicle, settings, reference, controller, controller_name=...)` in
-`rov_mjlab.experiments`. See `scripts/research_smoke.py` for a complete example.
-Use a fresh controller instance per trial. Missing initial sensor channels are
-explicit; velocity needs at least two delivered position measurements.
-All methods should share observations, preview, constraints and model-fitting data.
+The first causal cascade baseline is implemented at
+`rov_mjlab.controllers.CascadeController`. It accepts only
+`controller(observation, reference) -> Command`; it does not receive simulator
+truth, current, external force, or the disturbance schedule. The CLI command
+`rov-sim track --case ...` uses `run_trial(...)` with a fresh controller
+instance. `docs/INITIAL_CASCADE.md` records its assumptions and limits. These
+gains and reduced feedforward are development values, not identified control
+parameters or a validated hardware controller. A predictive controller is
+still future work. All methods should share observations, references,
+actuator limits, plant, and identification data when compared.
 
 `save_trial(trial, new_directory)` writes `metadata.json`, `truth.jsonl`,
 `observations.jsonl`, `actions.jsonl`, and `controller_timing.npz`. Existing
@@ -86,20 +89,28 @@ directories are never overwritten. Failure records retain the valid prefix;
 prefix RMSE is not a success or recovery metric. Computation overruns are logged,
 not silently converted into variable command delays.
 
-## Proposal experiments
+## Maneuver benchmark and next comparison
 
-The plant always includes the articulated carriage and motor dynamics. Simple
-versus dynamic describes the controller's prediction model. Those predictors
-and NMPC optimizers are still implementation work. Changing the plant between
-controllers would confound the comparison. CPU branching supports future
-rollouts but is not an automatic CasADi model. The GPU batch backend is not yet
-a complete Gym training task and does not claim selective per-world resets.
+`docs/MANEUVER_BENCHMARK.md` defines a deterministic benchmark with isolated
+depth and turn cases, a depth reversal, and three combined cases. The sweep now
+aligns or separates the same yaw-rate and vertical-rate profiles and reports a
+reference overlap index. Raw controller and carriage traces support inspection
+of realized actuation. These are declared experimental-design measures, not a
+standardized benchmark. Their numerical values remain uncalibrated settings.
+Literature motivates the maneuver families; it does not validate these timings
+or prove novelty.
 
-Construct separate immutable configurations for plant/model mismatch. Establish
-nominal tracking before recovery experiments; apply pushes where both methods
-track acceptably before the push. Hold maneuver timing fixed and retain failures.
-Use whole independent trials as samples, test timestep convergence, and repeat
-selected conclusions under measured or explicitly assumed parameter uncertainty.
+The next immediate step is to screen all six references, tune and freeze the
+cascade on the isolated cases, then run paired overlap cases before adding NMPC.
+The cascade now includes course-rate feedforward in its heading feedback, so it
+can respond before heading error alone develops. The plant must remain identical
+when controllers are compared. Disturbance tests come after nominal behavior is
+understood; compare paired trials with identical current/pulse realization and
+retain failures. Do not claim recoverability if the pre-disturbance segment
+already fails. The CPU snapshot/restore interface
+supports future rollouts but does not provide an automatic CasADi model. The
+GPU backend is not yet a complete Gym task and does not claim selective
+per-world resets.
 
 ## Hardware measurements and scope
 

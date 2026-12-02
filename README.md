@@ -9,15 +9,19 @@ cascade baseline, followed by selected pool experiments.
 ## Current status
 
 The MuJoCo CPU simulator includes an articulated moving mass, marine loads,
-thrusters, disturbances, observation proxies and trial logging. The team's ROV
-profile is provisional. Its hydrodynamic coefficients and actuator responses
-require identification on the assembled vehicle. Controllers and physical
-validation remain to be developed.
+thrusters, disturbances, observation proxies and trial logging. A causal
+cascade baseline now has deterministic depth-only, depth-reversal, turn-only,
+and combined turn/depth benchmark cases with a reference-rate overlap sweep. Its
+course-rate feedforward and turn gains are pilot-tuned, not hardware-validated.
+The team's ROV profile is provisional. Its hydrodynamic
+coefficients, rail response, and thruster response require identification on
+the assembled vehicle. Physical validation remains to be done.
 
 The model, sources, assumptions and numerical checks are described in
 [docs/RESEARCH_BASE.md](docs/RESEARCH_BASE.md),
 [docs/THIBAULT_ROV_PROFILE.md](docs/THIBAULT_ROV_PROFILE.md) and
-[docs/VALIDATION.md](docs/VALIDATION.md).
+[docs/VALIDATION.md](docs/VALIDATION.md). The benchmark rationale and fixed
+trajectory definitions are in [docs/MANEUVER_BENCHMARK.md](docs/MANEUVER_BENCHMARK.md).
 
 ## Setup
 
@@ -50,6 +54,49 @@ uv run rov-sim demo --config configs/thibault_rov_provisional.yaml --backend cpu
 Open `http://127.0.0.1:8080`. The demonstration runs for 24 seconds and saves
 its trajectory under `outputs/`. For the combined pitch and thrust demonstration,
 replace `rail-characterization` with `pitch-dive`.
+
+Run the deterministic cascade benchmark. The default isolates depth change;
+choose a case explicitly to test a turn or overlap:
+
+```bash
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case turn-only
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case combined-partial
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-reversal
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case combined-reversal --seed 8 --position-noise 0.005 --position-delay 0.08 --command-delay 0.04
+```
+
+To run all cases with the same seed set and save per-trial logs plus a summary
+CSV, use `scripts/run_cascade_screen.py`. Supply nonzero sensor noise when seeds
+should represent different measurement trials.
+The runner also accepts a second controller factory through
+`--controller-factory module:callable`, a different `--plant-config`, a uniform
+`--current X Y Z`, and repeatable `--pulse START DURATION FX FY FZ` options.
+Paired runs use the same conditions and save their differences in `paired.csv`.
+The candidate controller must already be implemented; the runner does not
+provide NMPC. See the benchmark documentation for the experiment contract.
+
+Implemented cases cover isolated and combined turn/depth transitions, a descending helix with matched circle and straight-descent controls, and S-turn controls with aligned or offset depth reversals.
+`combined-separated`, `combined-partial`, `combined-overlap`, and
+`combined-reversal`. The `--position-noise`, `--attitude-noise`,
+`--encoder-noise`, `--position-delay`, and `--command-delay` options allow
+repeatable sensor and command conditions; defaults are ideal measurements and
+zero delay. The combined
+cases keep the same turn and depth profiles but shift their timing; results
+include a normalized reference-rate overlap index. Each run creates a new
+directory under `outputs/trials/` and records the exact case parameters. The numeric
+profiles are repeatable simulation design points, not measured actuator
+limits. See [docs/MANEUVER_BENCHMARK.md](docs/MANEUVER_BENCHMARK.md) before
+interpreting tracking errors; this is not hardware validation.
+
+To watch the recorded 3D trial in the browser, add `--viewer`:
+
+```bash
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --viewer
+```
+
+Playback starts at `http://127.0.0.1:8080`; add `--fast` to play at 100 frames
+per second instead of real time.
 
 ## Verification
 
