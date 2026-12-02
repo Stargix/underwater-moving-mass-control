@@ -20,19 +20,34 @@ def _motors(
     ad: wp.mat33,
     bd: wp.vec3,
     cd: wp.vec3,
+    model: int,
+    command_knots: wp.array(dtype=float),
+    force_knots: wp.array(dtype=float),
+    knot_count: int,
 ):
     env, motor = wp.tid()
     u = wp.clamp(actions[env, motor], -1.0, 1.0)
-    force = (
-        -140.3 * wp.pow(u, 9.0)
-        + 389.9 * wp.pow(u, 7.0)
-        - 404.1 * wp.pow(u, 5.0)
-        + 176.0 * wp.pow(u, 3.0)
-        + 8.9 * u
-    )
-    x = ad * state[env, motor] + bd * force
-    state[env, motor] = x
-    thrust[env, motor] = wp.dot(cd, x)
+    if model == 1:
+        force = force_knots[0]
+        for i in range(1, knot_count):
+            if u >= command_knots[i]:
+                force = force_knots[i]
+            elif u >= command_knots[i - 1]:
+                fraction = (u - command_knots[i - 1]) / (command_knots[i] - command_knots[i - 1])
+                force = force_knots[i - 1] + fraction * (force_knots[i] - force_knots[i - 1])
+        state[env, motor] = wp.vec3(force, 0.0, 0.0)
+        thrust[env, motor] = force
+    else:
+        force = (
+            -140.3 * wp.pow(u, 9.0)
+            + 389.9 * wp.pow(u, 7.0)
+            - 404.1 * wp.pow(u, 5.0)
+            + 176.0 * wp.pow(u, 3.0)
+            + 8.9 * u
+        )
+        x = ad * state[env, motor] + bd * force
+        state[env, motor] = x
+        thrust[env, motor] = wp.dot(cd, x)
 
 
 @wp.kernel
@@ -175,11 +190,8 @@ class MjWarpROV:
     def __init__(self, cfg: ROVCfg, num_envs: int = 1, device: str = "cuda:0"):
         if num_envs < 1:
             raise ValueError("num_envs must be positive")
-        if cfg.actuation_model != "benzon2022_t200":
-            raise NotImplementedError(
-                "Warp currently implements only the published T200 response; "
-                "use the CPU backend for other provisional actuator profiles"
-            )
+        if cfg.actuation_model not in ("benzon2022_t200", "piecewise_static"):
+            raise ValueError(f"Unsupported actuator model: {cfg.actuation_model}")
         wp.init()
         self.cfg, self.num_envs, self.device = cfg, num_envs, device
         self.reader = CpuROV(cfg)
@@ -205,6 +217,13 @@ class MjWarpROV:
             self.linear = wp.array((*cfg.drag_linear_v, *cfg.drag_linear_w), dtype=float)
             self.quadratic = wp.array((*cfg.drag_quadratic_v, *cfg.drag_quadratic_w), dtype=float)
             self.allocation = wp.array(allocation_matrix(cfg).astype(np.float32), dtype=float)
+            self.motor_model = int(cfg.actuation_model == "piecewise_static")
+            self.command_knots = wp.array(
+                cfg.thrust_command_knots if self.motor_model else [-1.0, 1.0], dtype=float
+            )
+            self.force_knots = wp.array(
+                cfg.thrust_force_knots if self.motor_model else [0.0, 0.0], dtype=float
+            )
             mjw.forward(self.model, self.data)
         ad, bd, cd = discrete_thruster(cfg.timestep)
         self.ad, self.bd, self.cd = wp.mat33(*ad.ravel()), wp.vec3(*bd), wp.vec3(*cd)
@@ -305,7 +324,18 @@ class MjWarpROV:
                 wp.launch(
                     _motors,
                     dim=(self.num_envs, self.motor_count),
-                    inputs=[self.actions, self.motor_state, self.thrust, self.ad, self.bd, self.cd],
+                    inputs=[
+                        self.actions,
+                        self.motor_state,
+                        self.thrust,
+                        self.ad,
+                        self.bd,
+                        self.cd,
+                        self.motor_model,
+                        self.command_knots,
+                        self.force_knots,
+                        len(self.command_knots),
+                    ],
                 )
                 mjw.step1(self.model, self.data)
                 if cfg.moving_mass:

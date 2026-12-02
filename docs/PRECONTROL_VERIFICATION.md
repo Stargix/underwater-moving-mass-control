@@ -39,7 +39,7 @@ screen when designing the final statistical comparison.
 The CPU reference and GPU parity commands check the published reference model.
 The Charlie open-loop tests cover forward thrust, both yaw directions, the
 effect of thrust with a pitched nose and the rail endpoints and reversal at
-both physics steps. The current Charlie actuator model is CPU-only.
+both physics steps. Subsequent CPU/GPU tests include the Charlie actuator model.
 
 ## Executed results
 

@@ -97,6 +97,6 @@ step counts plus homing, and the effect of missed steps must be measured.
    low-speed motion and decay tests. Keep whole runs aside for prediction
    checks.
 
-The profile uses the CPU backend. Warp currently supports only the published
-T200 response and should reject this U2 profile rather than silently simulating
-the wrong thruster. The cascade is an initial software baseline; no training task or hardware controller is defined here.
+Both CPU and Warp support the configured piecewise-static U2 force map. The
+cascade is an initial software baseline; no training task or hardware controller
+is defined here. GPU reset still resets the complete batch.

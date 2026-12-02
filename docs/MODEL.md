@@ -88,9 +88,8 @@ T200's normalized-voltage model or an actual PWM waveform.
 
 Buoyancy, inertia, moving-block dimensions, stepper response and all water
 coefficients are provisional. The hydrodynamic coefficients still come from
-the BlueROV2 reference and require identification for this hull. Use the CPU
-backend only; Warp explicitly rejects the U2 profile because its motor kernel
-implements the published T200 response. See
+the BlueROV2 reference and require identification for this hull. CPU and Warp
+use the same configured piecewise-static U2 motor map. See
 `docs/THIBAULT_ROV_PROFILE.md` for the hardware sources and pre-control
 measurements. This profile is not validated by the reference CPU oracle.
 
