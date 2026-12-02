@@ -1,19 +1,22 @@
-# Provisional profile from the team's 2026-10-29 Safe Plan CAD/BOM.
+# October Safe Plan parameter estimates cross-checked against the November design documents.
 # Not a calibrated digital twin. See docs/THIBAULT_ROV_PROFILE.md before use.
 extends: bluerov2_reference.yaml
 provenance:
   status: provisional_custom_hardware_profile
   vehicle: Charlie underactuated moving-mass ROV, Safe Plan concept revision C
-  hardware_source: https://github.com/LeChatduCheshire/Underwater_swarm_project
-  cad_drawing: hardware/CAD_underwater_swarm_project/underactuated_ROV_technical_drawing_(work_in_progress).png
-  bom: hardware/Underwater_Swarm_BOM_TWD_2026.10.29.xlsx
+  hardware_source: https://github.com/LeChatduCheshire/Underwater_swarm_project/tree/aafeca74aafb5fb961a2092062270da390146b61
+  hardware_revision: aafeca74aafb5fb961a2092062270da390146b61
+  cad_drawing: hardware/technical documentation/Underwater robot - technical drawing v1.0 - assembly exploded view.pdf
+  bom: hardware/technical documentation/Underwater robot - BOM v5.0.pdf
+  actuator_identity: BOM B39 lists two ApisQueen U2-45A units; CAD B34 names T200. The installed hardware and exact U2 variant remain unconfirmed.
+  rail_design: BOM B20/B22 list a NEMA17 lead screw and A4988 driver; B31 lists two end switches. Usable travel and continuous feedback are unconfirmed.
   estimated_total_mass_kg: 5.3
-  mass_origin: CAD title-block estimate; verify assembled robot on a scale
+  mass_origin: October concept CAD title-block estimate; November exploded view does not establish assembled mass
   displaced_volume_origin: inferred from estimated mass and intended 0.05-0.10 kg positive buoyancy; not measured
   inertia_origin: solid bounding-box approximation from CAD envelope; not CAD mass properties
   buoyancy_center_origin: provisional vertical offset from the float/lead arrangement; measure by trim test
   hydrodynamic_coefficients_origin: inherited BlueROV2 2022 reference values; not transferable validation
-  thruster_origin: U2 Mini manual full-throttle points at 14 V; intermediate command curve is linear interpolation assumption
+  thruster_origin: provisional U2 Mini manual full-throttle points at 14 V; confirm that the installed U2-45A motors match this model and measure the intermediate curve
   thruster_response_origin: instantaneous placeholder; no U2/ESC response measurement available
   rail_actuator_origin: force-limited position-servo proxy; actual A4988 stepper speed, acceleration, torque and lost-step behavior are unmeasured
   unresolved: 4S LiPo can reach 16.8 V while U2 Mini specification states a 16 V maximum; resolve power limit before connecting
@@ -37,7 +40,7 @@ robot:
   moving_mass:
     mass_kg: 0.48  # BOM lead allowance; measure complete carriage including brackets/nut
     dimensions_m: [0.045, 0.040, 0.024]  # approximate lead block envelope for inertial bookkeeping
-    range_m: [-0.07, 0.07]  # CAD stroke ±70 mm
+    range_m: [-0.07, 0.07]  # October concept stroke; not established by November exploded view
     reference_slew_m_s: 0.02  # unmeasured command-reference slew assumption, not carriage speed
     servo_kp_n_m: 30.0  # retained model proxy; identify or replace for stepper-driven rail
     servo_kv_n_s_m: 5.0

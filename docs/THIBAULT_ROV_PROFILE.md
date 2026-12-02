@@ -1,7 +1,20 @@
 # Provisional profile for the team's ROV
 
-The profile file is `configs/thibault_rov_provisional.yaml`. It uses the
-Oct. 29 Safe Plan drawing and BOM from the [hardware project](https://github.com/LeChatduCheshire/Underwater_swarm_project).
+The profile file is `configs/thibault_rov_provisional.yaml`. The numerical
+geometry and mass estimates come from the Oct. 29 Safe Plan concept. The
+[hardware repository at aafeca7](https://github.com/LeChatduCheshire/Underwater_swarm_project/tree/aafeca74aafb5fb961a2092062270da390146b61)
+contains the November exploded drawing v1.0 and BOM v5.0 reviewed for this profile.
+
+The exploded drawing shows two propulsors, a longitudinal screw and end switches.
+Its parts list names two T200 assemblies (B34), while BOM item B39 lists two
+ApisQueen U2-45A units. The simulator retains the U2 Mini curve as a provisional
+assumption until the team confirms the installed type and exact variant. The
+BOM lists a NEMA17 screw assembly with an 8 mm lead and 200 mm screw (B20),
+an A4988 driver (B22), two end switches (B31) and a 480 g starting lead
+allowance (B28). The screw length does not establish loaded carriage travel.
+The November documents do not establish assembled mass, usable travel,
+thruster lever arms, inertia or a continuous carriage position measurement.
+Those numerical estimates remain provisional.
 It is a documented starting point for preparing the simulator. It is not a
 calibrated model, and outputs must not be presented as predictions of the built
 vehicle until the open parameters below are measured.
