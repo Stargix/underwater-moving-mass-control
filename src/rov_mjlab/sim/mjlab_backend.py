@@ -319,6 +319,67 @@ class MjWarpROV:
         self._current = current.copy()
         for target, values in updates:
             target.assign(values)
+        self._advance()
+        errors = self.errors.numpy()
+        if np.any(errors == 1):
+            raise FloatingPointError("Nonfinite dynamics state in batch")
+        if np.any(errors == 2):
+            raise ValueError("ROV left the fully submerged operating domain")
+
+    def step_torch(self, actions):
+        """Advance with CUDA float32 actions and return device-resident state views.
+
+        Current and disturbances remain those configured by the last step/reset.
+        Inspect the returned error flags before using failed worlds.
+        """
+        import torch
+
+        if (
+            not isinstance(actions, torch.Tensor)
+            or actions.device.type != "cuda"
+            or actions.device.index != wp.get_device(self.device).ordinal
+            or actions.dtype != torch.float32
+            or tuple(actions.shape) != tuple(self.actions.shape)
+            or not actions.is_contiguous()
+        ):
+            raise ValueError("Actions must be contiguous float32 on the simulator CUDA device")
+        wp.copy(self.actions, wp.from_torch(actions, dtype=wp.float32))
+        self._advance()
+        return self.torch_state()
+
+    def torch_state(self):
+        """Return live CUDA views; clone tensors if they must survive another step."""
+        return {
+            "qpos": wp.to_torch(self.data.qpos),
+            "qvel": wp.to_torch(self.data.qvel),
+            "thrust": wp.to_torch(self.thrust),
+            "rail_reference": wp.to_torch(self.rail_reference),
+            "errors": wp.to_torch(self.errors),
+        }
+
+    def reset_torch(self, mask):
+        """Reset selected worlds from qpos0, preserving other worlds and their history."""
+        import torch
+
+        if (
+            not isinstance(mask, torch.Tensor)
+            or mask.device.type != "cuda"
+            or mask.device.index != wp.get_device(self.device).ordinal
+            or mask.dtype != torch.bool
+            or tuple(mask.shape) != (self.num_envs,)
+            or not mask.is_contiguous()
+        ):
+            raise ValueError("Reset mask must be contiguous bool on the simulator CUDA device")
+        with wp.ScopedDevice(self.device):
+            mjw.reset_data(self.model, self.data, reset=wp.from_torch(mask, dtype=wp.bool))
+            for array in (self.actions, self.motor_state, self.thrust, self.push, self.wrench):
+                wp.to_torch(array)[mask] = 0
+            wp.to_torch(self.rail_reference)[mask] = 0
+            wp.to_torch(self.errors)[mask] = 0
+            mjw.forward(self.model, self.data)
+
+    def _advance(self):
+        cfg = self.cfg
         with wp.ScopedDevice(self.device):
             for _ in range(round(1 / cfg.control_hz / cfg.timestep)):
                 wp.launch(
@@ -412,11 +473,6 @@ class MjWarpROV:
                     self.errors,
                 ],
             )
-        errors = self.errors.numpy()
-        if np.any(errors == 1):
-            raise FloatingPointError("Nonfinite dynamics state in batch")
-        if np.any(errors == 2):
-            raise ValueError("ROV left the fully submerged operating domain")
         self.time += 1 / cfg.control_hz
 
     def state(self, env_id=0):
