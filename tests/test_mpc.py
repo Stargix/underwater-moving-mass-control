@@ -1,18 +1,43 @@
-import numpy as np
+from time import perf_counter
 
-from rov_mjlab.controllers.mpc import MPCController, ReducedPredictor
+import numpy as np
+import pytest
+
+from rov_mjlab.controllers.mpc import MPCController, ScipySolver
+from rov_mjlab.controllers.mpc_predictor import ReducedPredictor
 from rov_mjlab.params import load_config
 from rov_mjlab.references import make_maneuver_benchmark
+from rov_mjlab.scenarios import Command
+from rov_mjlab.sim.cpu_backend import CpuROV
 
 
-def test_reduced_predictor_preserves_equilibrium_and_limits_rail_rate():
+@pytest.mark.parametrize("action", [(0.18, 0.18, 0), (0.12, 0.25, 0.9), (-0.08, 0.10, -0.9)])
+def test_reduced_predictor_agrees_with_short_open_loop_plant_rollout(action):
     cfg = load_config("configs/thibault_rov_provisional.yaml")
     model = ReducedPredictor(cfg)
-    state = np.zeros(9)
-    result = model.step(state, np.array([0.0, 0.0, 0.07]), 0.1)
-    assert result[8] == cfg.rail_reference_slew_rate * 0.1
-    np.testing.assert_allclose(result[:8], 0, atol=1e-12)
-    np.testing.assert_allclose(state, 0, atol=1e-12)
+    plant = CpuROV(cfg)
+    state = np.r_[cfg.initial_position, np.zeros(9)]
+    for k in range(10):
+        state = model.step(state, action, 0.2)
+        for j in range(10):
+            t = (k * 10 + j + 1) / cfg.control_hz
+            target = t * cfg.rail_reference_slew_rate * action[2]
+            plant.step(Command(action[0], action[1], target))
+    actual = plant.state()
+    assert np.linalg.norm(state[:3] - actual["position_world_m"]) < 0.05
+    assert np.linalg.norm(state[6:8] - actual["roll_pitch_yaw_rad"][[2, 1]]) < 0.12
+    assert abs(state[10] - actual["rail_position_m"]) < 0.01
+
+
+def test_solver_keeps_feasible_command_at_bound_and_on_timeout():
+    solver = ScipySolver()
+    plan = np.array([0.9, -0.8, 0.0])
+    result = solver.solve(np.eye(3), np.array([-3.0, 3.0, 0.0]), plan, 20, perf_counter() + 1)
+    np.testing.assert_allclose(plan + result.correction, [1.0, -1.0, 0.0])
+    assert result.status == "converged"
+    result = solver.solve(np.eye(3), np.ones(3), plan, 20, perf_counter() - 1)
+    np.testing.assert_array_equal(result.correction, 0)
+    assert result.status == "time_limit"
 
 
 def test_mpc_safe_hold_when_measurements_missing():

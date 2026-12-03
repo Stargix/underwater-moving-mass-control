@@ -1,167 +1,241 @@
-"""Experimental predictive controller for the underactuated Charlie profile."""
+"""Trajectory tracking through a locally linearized, bounded MPC problem."""
 
 from dataclasses import asdict, dataclass
+from time import perf_counter
 
 import numpy as np
 from scipy.optimize import minimize
 from scipy.spatial.transform import Rotation
 
-from ..marine.thrusters import allocation_matrix, target_force
 from ..scenarios import Command
+from .mpc_predictor import ReducedPredictor
 
 
 @dataclass(frozen=True)
 class MPCSettings:
     horizon: int = 10
-    prediction_dt: float = 0.3
-    max_iterations: int = 25
+    prediction_dt: float = 0.20
+    max_iterations: int = 45
     max_measurement_age_s: float = 0.16
 
+    def __post_init__(self):
+        times = (self.prediction_dt, self.max_measurement_age_s)
+        if (
+            self.horizon < 2
+            or self.max_iterations < 1
+            or any(not np.isfinite(t) or t <= 0 for t in times)
+        ):
+            raise ValueError("MPC requires positive timing and at least two horizon steps")
 
-class ReducedPredictor:
-    """Approximate 3D surge, yaw and pitch dynamics with a moving carriage."""
 
-    def __init__(self, vehicle):
-        self.vehicle = vehicle
-        self.allocation = allocation_matrix(vehicle)
+@dataclass(frozen=True)
+class SolveResult:
+    correction: np.ndarray
+    status: str
+    iterations: int
 
-    def step(self, state, action, dt):
-        cfg = self.vehicle
-        x = state.copy()
-        position, speed, yaw, yaw_rate, pitch, pitch_rate, rail = (
-            x[:3],
-            x[3],
-            x[4],
-            x[5],
-            x[6],
-            x[7],
-            x[8],
-        )
-        forces = target_force(action[:2], cfg)
-        wrench = self.allocation @ forces
-        mass = cfg.mass + cfg.added_mass[0]
-        yaw_inertia = cfg.total_inertia[2] + cfg.added_mass[5]
-        pitch_inertia = cfg.total_inertia[1] + cfg.added_mass[4]
-        drag = cfg.drag_linear_v[0] * speed + cfg.drag_quadratic_v[0] * abs(speed) * speed
-        yaw_drag = (
-            cfg.drag_linear_w[2] * yaw_rate + cfg.drag_quadratic_w[2] * abs(yaw_rate) * yaw_rate
-        )
-        pitch_drag = (
-            cfg.drag_linear_w[1] * pitch_rate
-            + cfg.drag_quadratic_w[1] * abs(pitch_rate) * pitch_rate
-        )
-        buoyancy = cfg.water_density * cfg.volume * cfg.gravity
-        pitch_torque = cfg.moving_mass * cfg.gravity * rail * np.cos(pitch)
-        pitch_torque -= buoyancy * cfg.buoyancy_center[2] * np.sin(pitch)
-        position += dt * np.array(
-            [
-                speed * np.cos(pitch) * np.cos(yaw),
-                speed * np.cos(pitch) * np.sin(yaw),
-                -speed * np.sin(pitch),
-            ]
-        )
-        x[3] += dt * (wrench[0] - drag) / mass
-        x[4] += dt * yaw_rate
-        x[5] += dt * (wrench[5] - yaw_drag) / yaw_inertia
-        x[6] += dt * pitch_rate
-        x[7] += dt * (pitch_torque - pitch_drag) / pitch_inertia
-        x[8] += np.clip(
-            action[2] - rail, -cfg.rail_reference_slew_rate * dt, cfg.rail_reference_slew_rate * dt
-        )
-        return x
+
+class _TimeLimit(Exception):
+    pass
 
 
 class ScipySolver:
-    """Bounded shooting optimizer with a warm start."""
+    """Minimize a quadratic in actuator corrections with analytic gradients."""
 
-    def solve(self, objective, initial, bounds, max_iterations):
-        return minimize(
-            objective,
-            initial,
-            method="L-BFGS-B",
-            bounds=bounds,
-            options={"maxiter": max_iterations},
-        )
+    def solve(self, hessian, gradient, plan, max_iterations, deadline):
+        best = np.zeros_like(plan)
+        best_cost = 0.0
+
+        def objective(correction):
+            nonlocal best, best_cost
+            if perf_counter() >= deadline:
+                raise _TimeLimit
+            product = hessian @ correction
+            cost = float(correction @ (0.5 * product + gradient))
+            if np.isfinite(cost) and cost < best_cost:
+                best, best_cost = correction.copy(), cost
+            return cost, product + gradient
+
+        try:
+            result = minimize(
+                objective,
+                best,
+                jac=True,
+                method="L-BFGS-B",
+                bounds=list(zip(-1.0 - plan, 1.0 - plan, strict=True)),
+                options={"maxiter": max_iterations, "ftol": 1e-8, "gtol": 1e-5},
+            )
+        except _TimeLimit:
+            return SolveResult(best, "time_limit", 0)
+        return SolveResult(best, "converged" if result.success else "solver_limit", result.nit)
 
 
 class MPCController:
-    """Time-indexed position tracking through bounded actuator commands."""
+    """Use the same observations and actuator commands as the cascade runner."""
 
     def __init__(self, vehicle, settings=None, predictor=None, solver=None):
         if len(vehicle.thrusters) != 2 or vehicle.moving_mass <= 0:
             raise ValueError("MPC requires two thrusters and a moving mass")
         self.vehicle = vehicle
         self.settings = settings or MPCSettings()
-        self.predictor = predictor or ReducedPredictor(vehicle)
-        self.solver = solver or ScipySolver()
+        self.predictor = predictor if predictor is not None else ReducedPredictor(vehicle)
+        self.solver = solver if solver is not None else ScipySolver()
+        self.control_dt = 1.0 / vehicle.control_hz
+        if self.settings.prediction_dt < self.control_dt:
+            raise ValueError("Prediction step cannot be shorter than the control period")
+        self.rail_mid = float(np.mean(vehicle.rail_range))
         self.plan = np.zeros((self.settings.horizon, 3))
-        self.last_diagnostics = {}
+        self.stage_weights = np.array([60, 60, 250, 6, 6, 25, 0.8, 0.10, 0.2, 0.12])
+        self.action_weights = np.tile([0.18, 0.18, 0.03], self.settings.horizon)
+        self.differences = np.eye(self.predictor.state_size + 3) * 1e-5
+        changes = np.eye(self.plan.size) - np.eye(self.plan.size, k=-3)
+        self.action_cost = np.diag(self.action_weights) + 0.5 * changes.T @ changes
+        self.reset()
 
     @property
     def parameters(self):
-        return asdict(self.settings)
+        return {
+            **asdict(self.settings),
+            "predictor": type(self.predictor).__name__,
+            "rail_lag_s": getattr(self.predictor, "rail_lag_s", None),
+            "solver": type(self.solver).__name__,
+            "stage_weights": self.stage_weights.tolist(),
+            "action_weights": self.action_weights[:3].tolist(),
+        }
 
     def reset(self):
         self.plan.fill(0)
+        self.previous_time = None
+        self.previous_action = np.zeros(3)
+        self.rail_reference = self.rail_mid
         self.last_diagnostics = {}
 
-    def __call__(self, observation, reference):
-        required = (
-            "position_world_m",
-            "linear_velocity_world_m_s",
-            "quaternion_wxyz",
-            "angular_velocity_body_rad_s",
-            "rail_position_m",
-            "position_age_s",
-            "attitude_age_s",
-            "encoder_age_s",
+    def _initial_state(self, observation):
+        fields = (
+            ("position_world_m", (3,)),
+            ("linear_velocity_world_m_s", (3,)),
+            ("quaternion_wxyz", (4,)),
+            ("angular_velocity_body_rad_s", (3,)),
+            ("rail_position_m", ()),
         )
-        if any(observation.get(key) is None for key in required):
-            self.last_diagnostics = {"safe_hold": True, "reason": "missing observation"}
-            return Command()
-        ages = [observation[key] for key in required[-3:]]
-        values = [np.asarray(observation[key]) for key in required[:-3]]
-        if (
-            any(not np.isfinite(value).all() for value in values)
-            or max(ages) > self.settings.max_measurement_age_s
-        ):
-            self.reset()
-            self.last_diagnostics = {"safe_hold": True, "reason": "invalid observation"}
-            return Command()
-        q = values[2]
-        rotation = Rotation.from_quat(q[[1, 2, 3, 0]])
-        yaw, pitch, _ = rotation.as_euler("ZYX")
-        speed = rotation.inv().apply(values[1])[0]
-        omega = values[3]
-        initial = np.array([*values[0], speed, yaw, omega[2], pitch, omega[1], values[4]])
-        settings = self.settings
-        times = observation["time_s"] + settings.prediction_dt * np.arange(1, settings.horizon + 1)
-        targets, _ = reference.preview(times)
+        values = []
+        for key, shape in fields:
+            value = np.asarray(observation.get(key), dtype=float)
+            if value.shape != shape or not np.isfinite(value).all():
+                return None
+            values.append(value)
+        ages = np.array(
+            [observation.get(f"{key}_age_s") for key in ("position", "attitude", "encoder")],
+            dtype=float,
+        )
+        max_age = self.settings.max_measurement_age_s
+        if not np.isfinite(ages).all() or np.any((ages < -1e-8) | (ages > max_age)):
+            return None
+        position, velocity, quaternion, rates, rail = values
+        if np.linalg.norm(quaternion) < 1e-8:
+            return None
+        yaw, pitch, _ = Rotation.from_quat(quaternion[[1, 2, 3, 0]]).as_euler("ZYX")
+        estimated_reference = self.rail_reference if self.previous_time is not None else rail
+        return np.r_[
+            position + ages[0] * velocity,
+            velocity,
+            yaw,
+            pitch,
+            rates[1:],
+            rail,
+            np.clip(estimated_reference, *self.vehicle.rail_range),
+        ]
 
-        def objective(flat):
-            actions = flat.reshape(settings.horizon, 3)
-            state = initial.copy()
-            cost = 0.0
-            for action, target in zip(actions, targets, strict=True):
-                state = self.predictor.step(state, action, settings.prediction_dt)
-                error = state[:3] - target
-                cost += 30 * np.dot(error, error) + 0.08 * np.dot(action[:2], action[:2])
-                cost += 2 * state[6] ** 2 + 0.02 * (action[2] / 0.07) ** 2
-            return cost
+    def _quadratic(self, initial, targets):
+        state = initial
+        horizon = self.settings.horizon
+        n = self.predictor.state_size
+        sensitivity = np.zeros((n, horizon * 3))
+        residual = np.empty((horizon, 10))
+        jacobian = np.empty((horizon, 10, horizon * 3))
+        for i, action in enumerate(self.plan):
+            point = np.r_[state, action]
+            perturbations = np.vstack((point, point + self.differences))
+            predictions = self.predictor.step(
+                perturbations[:, :n], perturbations[:, n:], self.settings.prediction_dt
+            )
+            state = predictions[0]
+            derivative = ((predictions[1:] - state) / 1e-5).T
+            sensitivity = derivative[:, :n] @ sensitivity
+            sensitivity[:, 3 * i : 3 * (i + 1)] += derivative[:, n:]
+            residual[i] = state[:10] - targets[i]
+            residual[i, 6] = (residual[i, 6] + np.pi) % (2 * np.pi) - np.pi
+            jacobian[i] = sensitivity[:10]
+        weights = np.broadcast_to(self.stage_weights, (horizon, 10)).copy()
+        weights[-1] *= 2
+        weighted_jacobian = jacobian * np.sqrt(weights[..., None])
+        matrix = weighted_jacobian.reshape(horizon * 10, horizon * 3)
+        hessian = matrix.T @ matrix + self.action_cost
+        gradient = matrix.T @ (np.sqrt(weights) * residual).ravel()
+        gradient += self.action_cost @ self.plan.ravel()
+        gradient[:3] -= 0.5 * self.previous_action
+        return hessian, gradient
 
-        bounds = [(-1.0, 1.0), (-1.0, 1.0), self.vehicle.rail_range] * settings.horizon
-        result = self.solver.solve(objective, self.plan.ravel(), bounds, settings.max_iterations)
-        if not np.isfinite(result.x).all():
+    def __call__(self, observation, reference):
+        deadline = perf_counter() + self.control_dt
+        initial = self._initial_state(observation)
+        time_s = observation.get("time_s")
+        if initial is None or time_s is None or not np.isfinite(time_s) or time_s < 0:
             self.reset()
-            self.last_diagnostics = {"safe_hold": True, "reason": "solver nonfinite"}
-            return Command()
-        actions = result.x.reshape(settings.horizon, 3)
-        command = actions[0].copy()
-        self.plan[:-1] = actions[1:]
-        self.plan[-1] = actions[-1]
+            self.last_diagnostics = {"safe_hold": True, "solver_status": "invalid_measurement"}
+            return Command(rail_position=self.rail_mid)
+        dt = self.settings.prediction_dt
+        grid = np.arange(self.settings.horizon) * dt
+        if self.previous_time is not None:
+            shift = time_s - self.previous_time
+            if shift < 0:
+                self.reset()
+            else:
+                self.plan = np.column_stack(
+                    [np.interp(grid + shift, grid, column) for column in self.plan.T]
+                )
+        self.previous_time = time_s
+        positions, velocities = reference.preview(time_s + dt + grid)
+        targets = np.zeros((self.settings.horizon, 10))
+        targets[:, :3] = positions
+        targets[:, 3:6] = velocities
+        moving = np.linalg.norm(velocities[:, :2], axis=1) > 0.005
+        heading = initial[6]
+        for i, velocity in enumerate(velocities):
+            if moving[i]:
+                heading = np.arctan2(velocity[1], velocity[0])
+            targets[i, 6] = heading
+        hessian, gradient = self._quadratic(initial, targets)
+        if np.isfinite(hessian).all() and np.isfinite(gradient).all():
+            result = self.solver.solve(
+                hessian, gradient, self.plan.ravel(), self.settings.max_iterations, deadline
+            )
+        else:
+            result = SolveResult(np.zeros(self.plan.size), "invalid_prediction", 0)
+        correction = np.asarray(result.correction)
+        status = result.status
+        if correction.shape == (self.plan.size,) and np.isfinite(correction).all():
+            self.plan = np.clip(self.plan.ravel() + correction, -1, 1).reshape(self.plan.shape)
+        else:
+            status = "invalid_solution"
+        left, right, rail = self.plan[0]
+        self.previous_action[:] = self.plan[0]
+        self.rail_reference = float(
+            np.clip(
+                initial[11] + rail * self.vehicle.rail_reference_slew_rate * self.control_dt,
+                *self.vehicle.rail_range,
+            )
+        )
         self.last_diagnostics = {
             "safe_hold": False,
-            "solver_success": bool(result.success),
-            "solver_iterations": int(result.nit),
+            "solver_status": status,
+            "solver_iterations": int(result.iterations),
+            "left_motor_command": float(left),
+            "right_motor_command": float(right),
         }
-        return Command(*command)
+        return Command(float(left), float(right), self.rail_reference)
+
+
+def slew_only_mpc(vehicle):
+    """Same optimizer and costs with a slew-only carriage predictor."""
+    return MPCController(vehicle, predictor=ReducedPredictor(vehicle, rail_lag_s=0.0))
