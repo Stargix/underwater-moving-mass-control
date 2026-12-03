@@ -6,6 +6,13 @@ from ..marine.thrusters import allocation_matrix, target_force
 from ..params import ROVCfg
 
 
+def _cross(left, right):
+    """Cross product for broadcast arrays whose final axis holds XYZ."""
+    lx, ly, lz = np.moveaxis(left, -1, 0)
+    rx, ry, rz = np.moveaxis(right, -1, 0)
+    return np.stack((ly * rz - lz * ry, lz * rx - lx * rz, lx * ry - ly * rx), axis=-1)
+
+
 class ReducedPredictor:
     """World position/velocity, yaw, pitch, body rates, and rail position/reference."""
 
@@ -58,9 +65,9 @@ class ReducedPredictor:
             - (self.linear_v + self.quadratic_v * abs(body_velocity)) * body_velocity
         )
         force = force + self.net_buoyancy * axes[..., 2, :]
-        force += self.added[:3] * np.cross(omega, body_velocity) - np.cross(omega, momentum)
+        force += self.added[:3] * _cross(omega, body_velocity) - _cross(omega, momentum)
         torque = wrench[..., 3:] - (self.linear_w + self.quadratic_w * abs(omega)) * omega
-        torque -= np.cross(body_velocity, momentum) + np.cross(omega, self.added[3:] * omega)
+        torque -= _cross(body_velocity, momentum) + _cross(omega, self.added[3:] * omega)
         rail = state[..., 10]
         torque[..., 1] += cfg.moving_mass * cfg.gravity * rail * cp
         torque[..., 1] -= self.buoyancy * (

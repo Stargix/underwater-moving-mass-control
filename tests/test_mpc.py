@@ -45,3 +45,21 @@ def test_mpc_safe_hold_when_measurements_missing():
     action = controller({}, make_maneuver_benchmark("depth-only"))
     assert (action.left, action.right, action.rail_position) == (0, 0, 0)
     assert controller.last_diagnostics["safe_hold"]
+
+
+def test_mpc_recovers_inward_rail_authority_at_upper_stop():
+    cfg = load_config("configs/thibault_rov_provisional.yaml")
+    controller = MPCController(cfg)
+    controller.plan[:, 2] = 1.0
+    high = cfg.rail_range[1]
+    state = np.array([0.0, 0.0, -3.15, 0.18, 0.0, -0.02, 0.0, 0.2, 0.0, 0.0, high, high])
+    targets = np.zeros((controller.settings.horizon, 10))
+    targets[:, 2] = -3.0
+    targets[:, 0] = 0.18 * controller.settings.prediction_dt * np.arange(1, len(targets) + 1)
+    targets[:, 3] = 0.18
+    hessian, gradient = controller._quadratic(state, targets)
+    result = controller.solver.solve(
+        hessian, gradient, controller.plan.ravel(), 45, perf_counter() + 1
+    )
+    assert controller.plan[0, 2] == 0
+    assert result.correction[2] < 0

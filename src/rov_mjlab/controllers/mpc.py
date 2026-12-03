@@ -1,6 +1,7 @@
 """Trajectory tracking through a locally linearized, bounded MPC problem."""
 
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from time import perf_counter
 
 import numpy as np
@@ -15,7 +16,7 @@ from .mpc_predictor import ReducedPredictor
 class MPCSettings:
     horizon: int = 10
     prediction_dt: float = 0.20
-    max_iterations: int = 45
+    max_iterations: int = 24
     max_measurement_age_s: float = 0.16
 
     def __post_init__(self):
@@ -86,6 +87,9 @@ class MPCController:
         self.rail_mid = float(np.mean(vehicle.rail_range))
         self.plan = np.zeros((self.settings.horizon, 3))
         self.stage_weights = np.array([60, 60, 250, 6, 6, 25, 0.8, 0.10, 0.2, 0.12])
+        weights = np.tile(self.stage_weights, (self.settings.horizon, 1))
+        weights[-1] *= 2
+        self.sqrt_weights = np.sqrt(weights)
         self.action_weights = np.tile([0.18, 0.18, 0.03], self.settings.horizon)
         self.differences = np.eye(self.predictor.state_size + 3) * 1e-5
         changes = np.eye(self.plan.size) - np.eye(self.plan.size, k=-3)
@@ -108,6 +112,8 @@ class MPCController:
         self.previous_time = None
         self.previous_action = np.zeros(3)
         self.rail_reference = self.rail_mid
+        self.reference = None
+        self.reference_sample = None
         self.last_diagnostics = {}
 
     def _initial_state(self, observation):
@@ -154,27 +160,38 @@ class MPCController:
         residual = np.empty((horizon, 10))
         jacobian = np.empty((horizon, 10, horizon * 3))
         for i, action in enumerate(self.plan):
+            # A nominal plan pushing past a stop has zero local rail authority.
+            # Linearize at the feasible rate so an inward correction stays visible.
+            travel = self.settings.prediction_dt * self.vehicle.rail_reference_slew_rate
+            low, high = self.vehicle.rail_range
+            action[2] = np.clip(action[2], (low - state[11]) / travel, (high - state[11]) / travel)
             point = np.r_[state, action]
-            perturbations = np.vstack((point, point + self.differences))
+            perturbations = np.vstack((point, point + self.differences, point - self.differences))
             predictions = self.predictor.step(
                 perturbations[:, :n], perturbations[:, n:], self.settings.prediction_dt
             )
             state = predictions[0]
-            derivative = ((predictions[1:] - state) / 1e-5).T
+            derivative = ((predictions[1 : n + 4] - predictions[n + 4 :]) / 2e-5).T
             sensitivity = derivative[:, :n] @ sensitivity
             sensitivity[:, 3 * i : 3 * (i + 1)] += derivative[:, n:]
             residual[i] = state[:10] - targets[i]
             residual[i, 6] = (residual[i, 6] + np.pi) % (2 * np.pi) - np.pi
             jacobian[i] = sensitivity[:10]
-        weights = np.broadcast_to(self.stage_weights, (horizon, 10)).copy()
-        weights[-1] *= 2
-        weighted_jacobian = jacobian * np.sqrt(weights[..., None])
+        weighted_jacobian = jacobian * self.sqrt_weights[..., None]
         matrix = weighted_jacobian.reshape(horizon * 10, horizon * 3)
         hessian = matrix.T @ matrix + self.action_cost
-        gradient = matrix.T @ (np.sqrt(weights) * residual).ravel()
+        gradient = matrix.T @ (self.sqrt_weights * residual).ravel()
         gradient += self.action_cost @ self.plan.ravel()
         gradient[:3] -= 0.5 * self.previous_action
         return hessian, gradient
+
+    def _preview(self, reference, times):
+        if reference is not self.reference:
+            self.reference = reference
+            self.reference_sample = lru_cache(maxsize=512)(reference.sample)
+        samples = [self.reference_sample(round(float(t), 9)) for t in times]
+        positions, velocities = zip(*samples, strict=True)
+        return np.asarray(positions), np.asarray(velocities)
 
     def __call__(self, observation, reference):
         deadline = perf_counter() + self.control_dt
@@ -190,12 +207,13 @@ class MPCController:
             shift = time_s - self.previous_time
             if shift < 0:
                 self.reset()
+                initial[11] = np.clip(initial[10], *self.vehicle.rail_range)
             else:
                 self.plan = np.column_stack(
                     [np.interp(grid + shift, grid, column) for column in self.plan.T]
                 )
         self.previous_time = time_s
-        positions, velocities = reference.preview(time_s + dt + grid)
+        positions, velocities = self._preview(reference, time_s + dt + grid)
         targets = np.zeros((self.settings.horizon, 10))
         targets[:, :3] = positions
         targets[:, 3:6] = velocities
