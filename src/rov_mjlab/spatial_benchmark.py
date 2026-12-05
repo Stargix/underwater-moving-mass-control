@@ -147,6 +147,62 @@ def factorial(turn_duration=8.0, depth_duration=16.0, depth=0.25, gap=4.0,
     }
 
 
+@dataclass(frozen=True)
+class TimeWarpedReference:
+    """Traverse the same path with a smooth reduction of speed near its middle."""
+
+    base: SpatialReference
+    amplitude_s: float = 3.0
+    name: str = "spatial_s_variable_speed"
+
+    @property
+    def duration_s(self):
+        return self.base.duration_s
+
+    def _clock(self, t):
+        omega = 2 * np.pi / self.duration_s
+        return (t + self.amplitude_s * np.sin(omega*t),
+                1 + self.amplitude_s * omega * np.cos(omega*t),
+                -self.amplitude_s * omega**2 * np.sin(omega*t))
+
+    def _inverse_clock(self, target):
+        left, right = 0.0, self.duration_s
+        for _ in range(50):
+            middle = (left + right) / 2
+            if self._clock(middle)[0] < target:
+                left = middle
+            else:
+                right = middle
+        return (left + right) / 2
+
+    def sample(self, time_s):
+        t = min(max(float(time_s), 0), self.duration_s)
+        clock, rate, _ = self._clock(t)
+        position, velocity = self.base.sample(max(0, clock))
+        return position, velocity * rate
+
+    def acceleration(self, time_s):
+        clock, rate, rate_change = self._clock(min(max(float(time_s), 0), self.duration_s))
+        _, velocity = self.base.sample(max(0, clock))
+        return self.base.acceleration(clock) * rate**2 + velocity * rate_change
+
+    def preview(self, times_s):
+        samples = [self.sample(t) for t in times_s]
+        return np.stack([p for p, _ in samples]), np.stack([v for _, v in samples])
+
+    @property
+    def phases(self):
+        return tuple((name, self._inverse_clock(begin), self._inverse_clock(end))
+                     for name, begin, end in self.base.phases)
+
+    @property
+    def stop(self):
+        return self.duration_s - self._inverse_clock(self.duration_s-self.base.stop)
+
+    def overlap(self):
+        return self.base.overlap()
+
+
 def suite():
     cases = factorial()
     cases["turn_left"] = SpatialReference(((14, 8, np.pi/2),), (), 40, name="turn_left")
@@ -162,6 +218,7 @@ def suite():
     cases["spatial_s_mirror"] = SpatialReference(
         tuple((t, d, -a) for t, d, a in cases["spatial_s"].turns),
         cases["spatial_s"].depths, 60, name="spatial_s_mirror")
+    cases["spatial_s_variable_speed"] = TimeWarpedReference(cases["spatial_s"])
     cases["helical_inspection"] = SpatialReference(
         (), (), 60, name="helical_inspection",
         cruise_rates=((12, 4, 32, 2*np.pi/36, .5/36),))

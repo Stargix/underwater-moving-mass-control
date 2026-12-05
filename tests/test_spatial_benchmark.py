@@ -32,3 +32,14 @@ def test_s_mirror_and_depth_reversal():
         b, _ = right.sample(t)
         np.testing.assert_allclose(a, [b[0], -b[1], b[2]], atol=1e-10)
     assert np.isclose(left.sample(left.duration_s)[0][2], left.start[2])
+
+
+def test_speed_variation_follows_the_same_spatial_path():
+    cases = suite()
+    warped = cases["spatial_s_variable_speed"]
+    for time in np.linspace(0, warped.duration_s, 17):
+        clock, rate, _ = warped._clock(time)
+        assert rate > 0
+        position, _ = warped.sample(time)
+        expected, _ = cases["spatial_s"].sample(max(clock, 0))
+        np.testing.assert_allclose(position, expected)
