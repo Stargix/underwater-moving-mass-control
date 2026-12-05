@@ -54,9 +54,21 @@ def evaluate(trial, horizontal_tolerance_m=0.10, vertical_tolerance_m=0.05, alon
     actions = trial.actions
     motors = np.asarray([row["applied_motors"] for row in actions])
     rail = np.asarray([state.get("rail_position_m", 0.0) for state in trial.states])
+    gates = []
+    for name, begin, end in trial.reference.phases:
+        if not name.startswith(("turn_", "depth_")):
+            continue
+        index = int(np.argmin(np.abs(times - end)))
+        gates.append({
+            "name": name,
+            "scheduled_time_s": float(end),
+            "sample_time_s": float(times[index]),
+            "within_tolerance": bool(times[-1] >= end and within[index]),
+        })
     return {
         "completed": bool(completed),
-        "tracking_success": bool(completed and np.all(within[active])),
+        "tracking_success": bool(completed and np.all(within[active])
+                                 and all(gate["within_tolerance"] for gate in gates)),
         "horizontal_tolerance_m": horizontal_tolerance_m,
         "vertical_tolerance_m": vertical_tolerance_m,
         "along_tolerance_m": along_tolerance_m,
@@ -69,5 +81,6 @@ def evaluate(trial, horizontal_tolerance_m=0.10, vertical_tolerance_m=0.05, alon
         "rail_total_travel_m": float(np.sum(np.abs(np.diff(rail)))),
         "peak_absolute_error_m": float(np.max(np.linalg.norm(error, axis=1))),
         "phases": phases,
+        "gates": gates,
         "note": "Along-track and cross-track use the horizontal reference tangent.",
     }

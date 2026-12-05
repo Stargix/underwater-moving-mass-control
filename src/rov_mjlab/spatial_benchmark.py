@@ -129,7 +129,8 @@ class SpatialReference:
         return float(np.trapezoid(yaw*vertical, times)/denom) if denom else None
 
 
-def factorial(turn_duration=8.0, depth_duration=16.0, depth=0.25, gap=4.0):
+def factorial(turn_duration=8.0, depth_duration=16.0, depth=0.25, gap=4.0,
+              turn_direction=1):
     """Five phases share the same horizontal reference and episode length."""
     half = (turn_duration + depth_duration)/2
     offsets = (-half-gap, -half/2, 0, half/2, half+gap)
@@ -138,7 +139,7 @@ def factorial(turn_duration=8.0, depth_duration=16.0, depth=0.25, gap=4.0):
     end = center + half + gap + depth_duration/2
     duration = end + 8
     return {
-        name: SpatialReference(((turn_start, turn_duration, np.pi/2),),
+        name: SpatialReference(((turn_start, turn_duration, turn_direction*np.pi/2),),
                                ((center+offset-depth_duration/2, depth_duration, depth),),
                                duration, name=name)
         for name, offset in zip(("depth_first", "depth_leads", "aligned",

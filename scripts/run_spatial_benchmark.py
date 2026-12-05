@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--turn-durations", nargs="+", type=float, default=[8.0])
     parser.add_argument("--depth-durations", nargs="+", type=float, default=[16.0])
     parser.add_argument("--depth-distance", type=float, default=0.25)
+    parser.add_argument("--directions", type=int, nargs="+", choices=(-1, 1), default=[1])
     parser.add_argument("--seeds", nargs="+", type=int, default=[7])
     parser.add_argument("--position-noise", type=float, default=0.0)
     parser.add_argument("--position-delay", type=float, default=0.0)
@@ -45,9 +46,12 @@ def main():
         if case in factorial():
             for turn_duration in args.turn_durations:
                 for depth_duration in args.depth_durations:
-                    name = f"{case}_turn{turn_duration:g}_depth{depth_duration:g}"
-                    ref = factorial(turn_duration, depth_duration, args.depth_distance)[case]
-                    cases.append((name, ref))
+                    for direction in args.directions:
+                        name = (f"{case}_turn{turn_duration:g}_depth{depth_duration:g}"
+                                f"_dir{direction}")
+                        ref = factorial(turn_duration, depth_duration, args.depth_distance,
+                                        turn_direction=direction)[case]
+                        cases.append((name, ref))
         else:
             cases.append((case, references[case]))
     for case, reference in cases:
