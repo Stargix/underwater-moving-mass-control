@@ -1,0 +1,5 @@
+extends: thibault_rov_provisional.yaml
+provenance:
+  sensitivity_case: Simulated 20 percent reduced thrust, not measured hardware
+actuation:
+  force_knots_n: [-7.848, 0.0, 8.632]
