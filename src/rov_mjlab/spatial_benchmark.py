@@ -1,0 +1,167 @@
+"""Time-indexed spatial references for the moving-mass maneuver study."""
+
+from dataclasses import dataclass
+from functools import lru_cache
+import numpy as np
+
+from .references import _GAUSS_NODES, _GAUSS_WEIGHTS
+
+
+def smooth(t, start, duration):
+    s = np.clip((t - start) / duration, 0, 1)
+    return (10*s**3 - 15*s**4 + 6*s**5,
+            30*s**2*(1-s)**2/duration,
+            60*s*(1-s)*(1-2*s)/duration**2)
+
+
+def smooth_integral(t, start, duration):
+    s = np.clip((t-start)/duration, 0, 1)
+    return duration * (2.5*s**4 - 3*s**5 + s**6) + max(t-start-duration, 0)
+
+
+@dataclass(frozen=True)
+class SpatialReference:
+    """Smooth speed, course and depth profiles expressed as transition lists."""
+
+    turns: tuple
+    depths: tuple
+    duration_s: float
+    speed: float = 0.18
+    ramp: float = 6.0
+    stop: float = 4.0
+    start: tuple = (0.0, 0.0, -3.0)
+    name: str = "spatial"
+    cruise_rates: tuple = ()
+
+    def __post_init__(self):
+        if self.speed <= 0 or self.ramp <= 0 or self.stop <= 0:
+            raise ValueError("Speed and ramp durations must be positive")
+        if self.duration_s <= self.ramp + self.stop:
+            raise ValueError("Insufficient time for speed ramps")
+        for start, duration, amplitude in self.turns + self.depths:
+            if duration <= 0 or start < self.ramp or start + duration > self.duration_s - self.stop:
+                raise ValueError("Transitions must fit between speed ramps")
+            if not np.isfinite([start, duration, amplitude]).all():
+                raise ValueError("Transition parameters must be finite")
+        for start, ramp, hold, yaw_rate, depth_rate in self.cruise_rates:
+            if (not np.isfinite([start, ramp, hold, yaw_rate, depth_rate]).all()
+                    or ramp <= 0 or hold < 0 or start < self.ramp
+                    or start + 2*ramp + hold > self.duration_s-self.stop):
+                raise ValueError("Cruise-rate profile must fit between speed ramps")
+
+    def _components(self, t):
+        t = np.clip(float(t), 0, self.duration_s)
+        up, up_d, _ = smooth(t, 0, self.ramp)
+        down, down_d, _ = smooth(t, self.duration_s-self.stop, self.stop)
+        speed = self.speed * (up - down)
+        speed_d = self.speed * (up_d - down_d)
+        course = course_d = depth = depth_d = depth_dd = 0.0
+        for start, duration, change in self.turns:
+            value, rate, _ = smooth(t, start, duration)
+            course += change * value
+            course_d += change * rate
+        for start, duration, change in self.depths:
+            value, rate, accel = smooth(t, start, duration)
+            depth += change * value
+            depth_d += change * rate
+            depth_dd += change * accel
+        for start, ramp, hold, yaw_rate, depth_rate in self.cruise_rates:
+            up, up_d, _ = smooth(t, start, ramp)
+            down, down_d, _ = smooth(t, start+ramp+hold, ramp)
+            integral = (smooth_integral(t, start, ramp)
+                        - smooth_integral(t, start+ramp+hold, ramp))
+            course += yaw_rate * integral
+            course_d += yaw_rate * (up-down)
+            depth += depth_rate * integral
+            depth_d += depth_rate * (up-down)
+            depth_dd += depth_rate * (up_d-down_d)
+        return speed, speed_d, course, course_d, depth, depth_d, depth_dd
+
+    @lru_cache(maxsize=32768)
+    def sample(self, time_s):
+        if not np.isfinite(time_s) or time_s < 0:
+            raise ValueError("Time must be finite and nonnegative")
+        t = min(float(time_s), self.duration_s)
+        boundaries = [0, t, self.ramp, self.duration_s-self.stop]
+        for start, duration, _ in self.turns:
+            boundaries.extend((start, start+duration))
+        for start, ramp, hold, _, _ in self.cruise_rates:
+            boundaries.extend((start, start+ramp, start+ramp+hold, start+2*ramp+hold))
+        boundaries = sorted(set(np.clip(boundaries, 0, t)))
+        xy = np.zeros(2)
+        for left, right in zip(boundaries, boundaries[1:]):
+            nodes = (right-left)*_GAUSS_NODES/2 + (right+left)/2
+            values = [self._components(node) for node in nodes]
+            velocities = np.array([[v[0]*np.cos(v[2]), v[0]*np.sin(v[2])] for v in values])
+            xy += (right-left)/2 * (_GAUSS_WEIGHTS @ velocities)
+        speed, _, course, _, depth, rate, _ = self._components(t)
+        position = np.array(self.start, dtype=float) + [*xy, -depth]
+        velocity = np.array([speed*np.cos(course), speed*np.sin(course), -rate])
+        return position, velocity
+
+    def acceleration(self, time_s):
+        speed, speed_d, course, course_d, _, _, depth_dd = self._components(time_s)
+        return np.array([speed_d*np.cos(course)-speed*course_d*np.sin(course),
+                         speed_d*np.sin(course)+speed*course_d*np.cos(course), -depth_dd])
+
+    def preview(self, times_s):
+        samples = [self.sample(t) for t in times_s]
+        return np.stack([p for p, _ in samples]), np.stack([v for _, v in samples])
+
+    @property
+    def phases(self):
+        phases = [("acceleration", 0.0, self.ramp)]
+        phases.extend((f"turn_{i+1}", t, t+d) for i, (t, d, _) in enumerate(self.turns))
+        phases.extend((f"depth_{i+1}", t, t+d) for i, (t, d, _) in enumerate(self.depths))
+        phases.extend((f"turn_cruise_{i+1}", t, t+2*r+h)
+                      for i, (t, r, h, _, _) in enumerate(self.cruise_rates))
+        phases.append(("recovery", self.duration_s-self.stop, self.duration_s))
+        return tuple(phases)
+
+    def overlap(self):
+        if not (self.turns or self.cruise_rates) or not (self.depths or self.cruise_rates):
+            return None
+        times = np.linspace(0, self.duration_s, 2001)
+        rates = np.array([self._components(t) for t in times])
+        yaw = np.abs(rates[:, 3])
+        vertical = np.abs(rates[:, 5])
+        denom = np.sqrt(np.trapezoid(yaw*yaw, times)*np.trapezoid(vertical*vertical, times))
+        return float(np.trapezoid(yaw*vertical, times)/denom) if denom else None
+
+
+def factorial(turn_duration=8.0, depth_duration=16.0, depth=0.25, gap=4.0):
+    """Five phases share the same horizontal reference and episode length."""
+    half = (turn_duration + depth_duration)/2
+    offsets = (-half-gap, -half/2, 0, half/2, half+gap)
+    turn_start = 12 + half + gap
+    center = turn_start + turn_duration/2
+    end = center + half + gap + depth_duration/2
+    duration = end + 8
+    return {
+        name: SpatialReference(((turn_start, turn_duration, np.pi/2),),
+                               ((center+offset-depth_duration/2, depth_duration, depth),),
+                               duration, name=name)
+        for name, offset in zip(("depth_first", "depth_leads", "aligned",
+                                 "depth_lags", "turn_first"), offsets)
+    }
+
+
+def suite():
+    cases = factorial()
+    cases["turn_left"] = SpatialReference(((14, 8, np.pi/2),), (), 40, name="turn_left")
+    cases["turn_right"] = SpatialReference(((14, 8, -np.pi/2),), (), 40, name="turn_right")
+    cases["dive"] = SpatialReference((), ((14, 16, 0.25),), 42, name="dive")
+    cases["ascent"] = SpatialReference((), ((14, 16, -0.25),), 42, name="ascent")
+    cases["depth_reversal"] = SpatialReference((), ((14, 16, .25), (30, 16, -.25)),
+                                                54, name="depth_reversal")
+    cases["spatial_s"] = SpatialReference(((12, 8, np.pi/4), (24, 16, -np.pi/2),
+                                           (44, 8, np.pi/4)),
+                                          ((14, 16, .25), (32, 16, -.25)),
+                                          60, name="spatial_s")
+    cases["spatial_s_mirror"] = SpatialReference(
+        tuple((t, d, -a) for t, d, a in cases["spatial_s"].turns),
+        cases["spatial_s"].depths, 60, name="spatial_s_mirror")
+    cases["helical_inspection"] = SpatialReference(
+        (), (), 60, name="helical_inspection",
+        cruise_rates=((12, 4, 32, 2*np.pi/36, .5/36),))
+    return cases

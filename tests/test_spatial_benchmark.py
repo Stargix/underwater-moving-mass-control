@@ -1,0 +1,34 @@
+import numpy as np
+
+from rov_mjlab.spatial_benchmark import factorial, suite
+
+
+def test_analytic_derivatives_match_position_and_velocity():
+    for ref in suite().values():
+        for t in np.linspace(0.1, ref.duration_s - 0.1, 31):
+            h = 1e-4
+            p0, v0 = ref.sample(t-h)
+            p1, v1 = ref.sample(t+h)
+            _, v = ref.sample(t)
+            np.testing.assert_allclose((p1-p0)/(2*h), v, atol=2e-7)
+            np.testing.assert_allclose((v1-v0)/(2*h), ref.acceleration(t), atol=2e-7)
+
+
+def test_factorial_has_same_horizontal_path_and_varying_overlap():
+    cases = factorial()
+    samples = [ref.sample(30)[0][:2] for ref in cases.values()]
+    for position in samples[1:]:
+        np.testing.assert_allclose(position, samples[0])
+    overlaps = {name: ref.overlap() for name, ref in cases.items()}
+    assert overlaps["aligned"] > overlaps["depth_leads"] > overlaps["depth_first"]
+    assert overlaps["aligned"] > overlaps["depth_lags"] > overlaps["turn_first"]
+
+
+def test_s_mirror_and_depth_reversal():
+    cases = suite()
+    left, right = cases["spatial_s"], cases["spatial_s_mirror"]
+    for t in np.linspace(0, left.duration_s, 20):
+        a, _ = left.sample(t)
+        b, _ = right.sample(t)
+        np.testing.assert_allclose(a, [b[0], -b[1], b[2]], atol=1e-10)
+    assert np.isclose(left.sample(left.duration_s)[0][2], left.start[2])
