@@ -24,14 +24,29 @@ def main():
     summary = [{"case": case, "controller": controller, "trials": len(values),
                 "success_rate": float(np.mean(values))}
                for (case, controller), values in sorted(grouped.items())]
+    controllers = sorted({item["controller"] for item in summary})
+    comparisons = []
+    if len(controllers) == 2:
+        for (case, seed), data in sorted(paired.items()):
+            if all(controller in data for controller in controllers):
+                first, second = (data[controller] for controller in controllers)
+                comparisons.append({
+                    "case": case,
+                    "seed": seed,
+                    "success_difference": (int(second["tracking_success"])
+                                           - int(first["tracking_success"])),
+                    "peak_error_difference_m": (second["peak_absolute_error_m"]
+                                                - first["peak_absolute_error_m"]),
+                })
     (args.experiment / "analysis.json").write_text(json.dumps({
         "success_rates": summary,
+        "comparison_order": controllers,
+        "paired_differences": comparisons,
         "paired_trials": [
             {"case": case, "seed": seed, "controllers": data}
             for (case, seed), data in sorted(paired.items())
         ],
     }, indent=2))
-    controllers = sorted({item["controller"] for item in summary})
     cases = sorted({item["case"] for item in summary})
     values = np.full((len(controllers), len(cases)), np.nan)
     for row in summary:

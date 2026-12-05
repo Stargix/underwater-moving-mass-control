@@ -26,6 +26,10 @@ def main():
     parser.add_argument("--position-noise", type=float, default=0.0)
     parser.add_argument("--position-delay", type=float, default=0.0)
     parser.add_argument("--command-delay", type=float, default=0.0)
+    parser.add_argument("--computation-latency", type=float, default=0.0)
+    parser.add_argument("--horizontal-tolerance", type=float, default=0.10)
+    parser.add_argument("--vertical-tolerance", type=float, default=0.05)
+    parser.add_argument("--along-tolerance", type=float, default=0.10)
     parser.add_argument("--current", type=float, nargs=3, default=(0, 0, 0))
     parser.add_argument("--pulse", type=float, nargs=5, action="append", default=[])
     parser.add_argument("--output", type=Path, required=True)
@@ -65,6 +69,7 @@ def main():
                              sensors=SensorCfg(position_std_m=args.position_noise,
                                                position_delay_s=args.position_delay),
                              command_delay_s=args.command_delay,
+                             computation_latency_s=args.computation_latency,
                              current_world_m_s=tuple(args.current),
                              pulses=tuple(Pulse(start, duration, (x, y, z))
                                           for start, duration, x, y, z in args.pulse)),
@@ -73,7 +78,9 @@ def main():
                 directory = args.output / case / str(seed) / str(index)
                 save_trial(trial, directory)
                 results.append({"case": case, "seed": seed, "controller": spec,
-                                "metrics": evaluate(trial)})
+                                "metrics": evaluate(
+                                    trial, args.horizontal_tolerance,
+                                    args.vertical_tolerance, args.along_tolerance)})
                 (args.output / "summary.json").write_text(json.dumps(results, indent=2))
 
 
