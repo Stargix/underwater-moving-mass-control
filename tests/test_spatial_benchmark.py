@@ -1,17 +1,17 @@
 import numpy as np
 
-from rov_mjlab.spatial_benchmark import factorial, suite
+from rov_mjlab.spatial_benchmark import factorial, isolated_factorial, suite
 
 
 def test_analytic_derivatives_match_position_and_velocity():
     for ref in suite().values():
         for t in np.linspace(0.1, ref.duration_s - 0.1, 31):
             h = 1e-4
-            p0, v0 = ref.sample(t-h)
-            p1, v1 = ref.sample(t+h)
+            p0, v0 = ref.sample(t - h)
+            p1, v1 = ref.sample(t + h)
             _, v = ref.sample(t)
-            np.testing.assert_allclose((p1-p0)/(2*h), v, atol=2e-7)
-            np.testing.assert_allclose((v1-v0)/(2*h), ref.acceleration(t), atol=2e-7)
+            np.testing.assert_allclose((p1 - p0) / (2 * h), v, atol=2e-7)
+            np.testing.assert_allclose((v1 - v0) / (2 * h), ref.acceleration(t), atol=2e-7)
 
 
 def test_factorial_has_same_horizontal_path_and_varying_overlap():
@@ -22,6 +22,20 @@ def test_factorial_has_same_horizontal_path_and_varying_overlap():
     overlaps = {name: ref.overlap() for name, ref in cases.items()}
     assert overlaps["aligned"] > overlaps["depth_leads"] > overlaps["depth_first"]
     assert overlaps["aligned"] > overlaps["depth_lags"] > overlaps["turn_first"]
+
+
+def test_isolated_controls_keep_primitive_and_episode_clock():
+    cases = factorial(6, 12, -0.25, turn_direction=-1)
+    controls = isolated_factorial(6, 12, -0.25, turn_direction=-1)
+    for name, combined in cases.items():
+        turn = controls[f"{name}_turn_only"]
+        depth = controls[f"{name}_depth_only"]
+        assert turn.turns == combined.turns and not turn.depths
+        assert depth.depths == combined.depths and not depth.turns
+        assert turn.duration_s == depth.duration_s == combined.duration_s
+        for time in np.linspace(0, combined.duration_s, 15):
+            np.testing.assert_allclose(turn.sample(time)[0][:2], combined.sample(time)[0][:2])
+            np.testing.assert_allclose(depth.sample(time)[0][2], combined.sample(time)[0][2])
 
 
 def test_s_mirror_and_depth_reversal():

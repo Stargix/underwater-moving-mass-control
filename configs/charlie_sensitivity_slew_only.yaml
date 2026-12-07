@@ -1,0 +1,6 @@
+extends: thibault_rov_provisional.yaml
+provenance:
+  sensitivity_case: Synthetic reduced rail reference rate, other parameters nominal
+robot:
+  moving_mass:
+    reference_slew_m_s: 0.01

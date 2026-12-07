@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 from collections import defaultdict
+from itertools import combinations
 from pathlib import Path
 
 import matplotlib
@@ -47,15 +48,17 @@ def main():
         )
     controllers = sorted({item["controller"] for item in summary})
     comparisons = []
-    if len(controllers) == 2:
-        for (plant, case, seed), data in sorted(paired.items()):
-            if all(controller in data for controller in controllers):
-                first, second = (data[controller] for controller in controllers)
+    for (plant, case, seed), data in sorted(paired.items()):
+        for first_name, second_name in combinations(controllers, 2):
+            if first_name in data and second_name in data:
+                first, second = data[first_name], data[second_name]
                 comparisons.append(
                     {
                         "case": case,
                         "plant": plant,
                         "seed": seed,
+                        "first_controller": first_name,
+                        "second_controller": second_name,
                         "success_difference": (
                             int(second["tracking_success"]) - int(first["tracking_success"])
                         ),
@@ -64,12 +67,37 @@ def main():
                         ),
                     }
                 )
+    phase_groups = defaultdict(dict)
+    phase_pattern = re.compile(r"^(depth_first|turn_first|aligned)(_turn[\d.]+_depth[\d.]+_dir-?1)$")
+    for row in results:
+        match = phase_pattern.match(row["case"])
+        if match:
+            key = (row.get("plant", "nominal"), row["seed"], row["controller"], match.group(2))
+            phase_groups[key][match.group(1)] = row["metrics"]
+    interactions = []
+    for (plant, seed, controller, grid), phases in sorted(phase_groups.items()):
+        if set(phases) != {"aligned", "depth_first", "turn_first"}:
+            continue
+        depth_errors = {
+            phase: metrics.get("phases", {}).get("depth_1", {}).get("vertical_rmse_m")
+            for phase, metrics in phases.items()
+        }
+        if any(value is None for value in depth_errors.values()):
+            continue
+        interactions.append({
+            "plant": plant, "seed": seed, "controller": controller, "grid": grid,
+            "aligned_minus_separated_vertical_rmse_m": depth_errors["aligned"] - (
+                depth_errors["depth_first"] + depth_errors["turn_first"]
+            ) / 2,
+            "phase_vertical_rmse_m": depth_errors,
+        })
     (args.experiment / "analysis.json").write_text(
         json.dumps(
             {
                 "success_rates": summary,
                 "comparison_order": controllers,
                 "paired_differences": comparisons,
+                "phase_interactions": interactions,
                 "paired_trials": [
                     {"plant": plant, "case": case, "seed": seed, "controllers": data}
                     for (plant, case, seed), data in sorted(paired.items())

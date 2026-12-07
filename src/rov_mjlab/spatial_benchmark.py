@@ -1,6 +1,6 @@
 """Time-indexed spatial references for the moving-mass maneuver study."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import pairwise
 
@@ -185,6 +185,18 @@ def factorial(turn_duration=8.0, depth_duration=16.0, depth=0.25, gap=4.0, turn_
             ("depth_first", "depth_leads", "aligned", "depth_lags", "turn_first"), offsets
         )
     }
+
+
+def isolated_factorial(turn_duration=8.0, depth_duration=16.0, depth=0.25, gap=4.0, turn_direction=1):
+    """Remove one primitive while preserving the other's clock and episode."""
+    combined = factorial(turn_duration, depth_duration, depth, gap, turn_direction)
+    isolated = {}
+    for phase, reference in combined.items():
+        turn_name = f"{phase}_turn_only"
+        depth_name = f"{phase}_depth_only"
+        isolated[turn_name] = replace(reference, depths=(), name=turn_name)
+        isolated[depth_name] = replace(reference, turns=(), name=depth_name)
+    return isolated
 
 
 @dataclass(frozen=True)

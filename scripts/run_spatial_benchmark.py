@@ -8,7 +8,7 @@ from pathlib import Path
 from rov_mjlab.experiments import Pulse, TrialCfg, run_trial, save_trial
 from rov_mjlab.params import load_config
 from rov_mjlab.sensors import SensorCfg
-from rov_mjlab.spatial_benchmark import factorial, suite
+from rov_mjlab.spatial_benchmark import factorial, isolated_factorial, suite
 from rov_mjlab.spatial_metrics import evaluate
 from rov_mjlab.spatial_variants import random_plant
 
@@ -32,6 +32,10 @@ def main():
         "--controller", action="append", required=True, help="Controller factory as module:callable"
     )
     parser.add_argument("--cases", nargs="+", default=["aligned"])
+    parser.add_argument(
+        "--include-isolated", action="store_true",
+        help="Include matched turn-only and depth-only controls for each factorial case",
+    )
     parser.add_argument("--turn-durations", nargs="+", type=float, default=[8.0])
     parser.add_argument("--depth-durations", nargs="+", type=float, default=[16.0])
     parser.add_argument("--depth-distance", type=float, default=0.25)
@@ -105,6 +109,14 @@ def main():
                             turn_direction=direction,
                         )[case]
                         cases.append((name, ref))
+                        if args.include_isolated:
+                            controls = isolated_factorial(
+                                turn_duration, depth_duration, args.depth_distance,
+                                turn_direction=direction,
+                            )
+                            for suffix in ("turn_only", "depth_only"):
+                                control = controls[f"{case}_{suffix}"]
+                                cases.append((f"{name}_{suffix}", control))
         else:
             cases.append((case, references[case]))
     for case, reference in cases:

@@ -1,0 +1,6 @@
+extends: thibault_rov_provisional.yaml
+provenance:
+  sensitivity_case: Synthetic reduced rail servo stiffness, other parameters nominal
+robot:
+  moving_mass:
+    servo_kp_n_m: 15.0

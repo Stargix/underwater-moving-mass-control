@@ -71,6 +71,16 @@ class CascadeGains:
             raise ValueError("Cascade gains and reserves must be nonnegative")
 
 
+def cascade_vertical_006(vehicle):
+    """Development candidate with a 6 cm/s vertical guidance limit."""
+    return CascadeController(vehicle, CascadeGains(max_vertical_speed_m_s=0.06))
+
+
+def cascade_vertical_008(vehicle):
+    """Development candidate with an 8 cm/s vertical guidance limit."""
+    return CascadeController(vehicle, CascadeGains(max_vertical_speed_m_s=0.08))
+
+
 class CascadeController:
     """Position/velocity guidance, pitch/heading feedback, and bounded allocation.
 

@@ -18,15 +18,18 @@ class MPCSettings:
     prediction_dt: float = 0.20
     max_iterations: int = 24
     max_measurement_age_s: float = 0.16
+    solver_budget_s: float | None = None
 
     def __post_init__(self):
         times = (self.prediction_dt, self.max_measurement_age_s)
-        if (
-            self.horizon < 2
-            or self.max_iterations < 1
-            or any(not np.isfinite(t) or t <= 0 for t in times)
+        if self.horizon < 2 or self.max_iterations < 1 or any(
+            not np.isfinite(t) or t <= 0 for t in times
         ):
             raise ValueError("MPC requires positive timing and at least two horizon steps")
+        if self.solver_budget_s is not None and (
+            not np.isfinite(self.solver_budget_s) or self.solver_budget_s <= 0
+        ):
+            raise ValueError("Solver budget must be positive and finite")
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,8 @@ class SolveResult:
     correction: np.ndarray
     status: str
     iterations: int
+    initial_cost: float | None = None
+    final_cost: float | None = None
 
 
 class _TimeLimit(Exception):
@@ -143,12 +148,7 @@ class MPCController:
         yaw, pitch, _ = Rotation.from_quat(quaternion[[1, 2, 3, 0]]).as_euler("ZYX")
         estimated_reference = self.rail_reference if self.previous_time is not None else rail
         return np.r_[
-            position + ages[0] * velocity,
-            velocity,
-            yaw,
-            pitch,
-            rates[1:],
-            rail,
+            position + ages[0] * velocity, velocity, yaw, pitch, rates[1:], rail,
             np.clip(estimated_reference, *self.vehicle.rail_range),
         ]
 
@@ -193,8 +193,16 @@ class MPCController:
         positions, velocities = zip(*samples, strict=True)
         return np.asarray(positions), np.asarray(velocities)
 
+    def _solve_plan(self, initial, targets, deadline):
+        hessian, gradient = self._quadratic(initial, targets)
+        if np.isfinite(hessian).all() and np.isfinite(gradient).all():
+            return self.solver.solve(
+                hessian, gradient, self.plan.ravel(), self.settings.max_iterations, deadline
+            )
+        return SolveResult(np.zeros(self.plan.size), "invalid_prediction", 0)
+
     def __call__(self, observation, reference):
-        deadline = perf_counter() + self.control_dt
+        deadline = perf_counter() + (self.settings.solver_budget_s or self.control_dt)
         initial = self._initial_state(observation)
         time_s = observation.get("time_s")
         if initial is None or time_s is None or not np.isfinite(time_s) or time_s < 0:
@@ -223,13 +231,7 @@ class MPCController:
             if moving[i]:
                 heading = np.arctan2(velocity[1], velocity[0])
             targets[i, 6] = heading
-        hessian, gradient = self._quadratic(initial, targets)
-        if np.isfinite(hessian).all() and np.isfinite(gradient).all():
-            result = self.solver.solve(
-                hessian, gradient, self.plan.ravel(), self.settings.max_iterations, deadline
-            )
-        else:
-            result = SolveResult(np.zeros(self.plan.size), "invalid_prediction", 0)
+        result = self._solve_plan(initial, targets, deadline)
         correction = np.asarray(result.correction)
         status = result.status
         if correction.shape == (self.plan.size,) and np.isfinite(correction).all():
@@ -238,16 +240,16 @@ class MPCController:
             status = "invalid_solution"
         left, right, rail = self.plan[0]
         self.previous_action[:] = self.plan[0]
-        self.rail_reference = float(
-            np.clip(
-                initial[11] + rail * self.vehicle.rail_reference_slew_rate * self.control_dt,
-                *self.vehicle.rail_range,
-            )
-        )
+        self.rail_reference = float(np.clip(
+            initial[11] + rail * self.vehicle.rail_reference_slew_rate * self.control_dt,
+            *self.vehicle.rail_range,
+        ))
         self.last_diagnostics = {
             "safe_hold": False,
             "solver_status": status,
             "solver_iterations": int(result.iterations),
+            "solver_initial_cost": result.initial_cost,
+            "solver_final_cost": result.final_cost,
             "left_motor_command": float(left),
             "right_motor_command": float(right),
         }
@@ -257,3 +259,8 @@ class MPCController:
 def slew_only_mpc(vehicle):
     """Same optimizer and costs with a slew-only carriage predictor."""
     return MPCController(vehicle, predictor=ReducedPredictor(vehicle, rail_lag_s=0.0))
+
+
+def calibrated_rail_mpc(vehicle):
+    """Nominal simulated rail fit from the independent calibration sequences."""
+    return MPCController(vehicle, predictor=ReducedPredictor(vehicle, rail_lag_s=0.1751145493))
