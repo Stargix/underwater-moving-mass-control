@@ -211,7 +211,19 @@ class CascadeController:
             return float(force[1]), force
 
         grid = np.linspace(-self.max_pitch_rad, self.max_pitch_rad, 257)
-        values = np.array([residual(angle)[0] for angle in grid])
+        sin_pitch, cos_pitch = np.sin(grid), np.cos(grid)
+        vertical_velocity_body = sin_pitch * forward_speed + cos_pitch * vertical_speed
+        vertical_accel_body = sin_pitch * forward_accel + cos_pitch * vertical_accel
+        mass_z = self.vehicle.mass + self.vehicle.added_mass[2]
+        net_buoyancy = (
+            self.vehicle.water_density * self.vehicle.volume - self.vehicle.mass
+        ) * self.vehicle.gravity
+        values = (
+            mass_z * vertical_accel_body
+            + self.vehicle.drag_linear_v[2] * vertical_velocity_body
+            + self.vehicle.drag_quadratic_v[2] * np.abs(vertical_velocity_body) * vertical_velocity_body
+            - cos_pitch * net_buoyancy
+        )
         roots: list[float] = []
         for index in range(len(grid) - 1):
             low, high = float(grid[index]), float(grid[index + 1])

@@ -10,6 +10,24 @@ from rov_mjlab.scenarios import Command
 CFG = load_config("configs/thibault_rov_provisional.yaml")
 
 
+def test_vectorized_vertical_force_matches_planar_model():
+    controller = CascadeController(CFG)
+    angles = np.linspace(-controller.max_pitch_rad, controller.max_pitch_rad, 257)
+    for forward_speed, vertical_speed, forward_accel, vertical_accel in [
+        (0.18, -0.03, 0.01, 0.005), (0.0, 0.0, 0.0, 0.0), (0.2, 0.04, -0.02, -0.01)
+    ]:
+        velocity = np.sin(angles) * forward_speed + np.cos(angles) * vertical_speed
+        acceleration = np.sin(angles) * forward_accel + np.cos(angles) * vertical_accel
+        buoyancy = (CFG.water_density * CFG.volume - CFG.mass) * CFG.gravity
+        vectorized = ((CFG.mass + CFG.added_mass[2]) * acceleration
+                      + CFG.drag_linear_v[2] * velocity
+                      + CFG.drag_quadratic_v[2] * np.abs(velocity) * velocity
+                      - np.cos(angles) * buoyancy)
+        reference = [controller._planar_force(forward_speed, vertical_speed,
+                     np.array([forward_accel, vertical_accel]), angle)[1] for angle in angles]
+        np.testing.assert_allclose(vectorized, reference, atol=1e-12)
+
+
 def test_initial_dive_reference_has_analytic_velocity_and_acceleration():
     reference = StraightDepthManeuver()
     assert reference.sample(0.0)[0].tolist() == [0.0, 0.0, -3.0]
