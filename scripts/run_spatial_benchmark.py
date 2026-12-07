@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--attitude-noise", type=float, default=0.0)
     parser.add_argument("--gyro-noise", type=float, default=0.0)
     parser.add_argument("--encoder-noise", type=float, default=0.0)
+    parser.add_argument("--velocity-filter-s", type=float, default=0.15)
     parser.add_argument("--position-dropout", type=float, default=0.0)
     parser.add_argument("--position-delay", type=float, default=0.0)
     parser.add_argument("--attitude-delay", type=float, default=0.0)
@@ -142,6 +143,7 @@ def main():
                                 attitude_std_rad=args.attitude_noise,
                                 gyro_std_rad_s=args.gyro_noise,
                                 encoder_std_m=args.encoder_noise,
+                                velocity_filter_s=args.velocity_filter_s,
                                 position_dropout=args.position_dropout,
                                 position_delay_s=args.position_delay,
                                 attitude_delay_s=args.attitude_delay,
