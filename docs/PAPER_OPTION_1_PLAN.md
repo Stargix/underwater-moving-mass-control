@@ -2,6 +2,8 @@
 
 **Estado al 5 de diciembre de 2026.** Plan de trabajo para un artículo de seis páginas, sobre un solo vehículo y enteramente en simulación. Las configuraciones, umbrales y semillas propuestos se revisan en desarrollo y se fijan antes de la evaluación reservada. Los resultados piloto se usan para elegir qué medir.
 
+**Actualización del 7 de diciembre.** El barrido original y la primera S se tratan como desarrollo. Al inspeccionar esa S se observaron saltos en el mando del carril de la cascada y oscilaciones del mando de los MPC. Por ello se evaluaron filtros de velocidad con semillas 7 y 8 en casos separados y alineados. La evaluación posterior utiliza un filtro común de 0,5 s y una cascada con filtro causal adicional de 0,15 s, anticipación de pitch de 6 s y recorrido completo. El tiempo de respuesta nominal del carro se ajustó a 0,1751 s en secuencias simuladas separadas. Se corrigió la derivada numérica de los motores en sus límites para las siguientes ejecuciones. La confirmación del caso de carril lento usa semillas 41–48, por separado de las usadas en desarrollo. La S original y la S de velocidad variable contribuyeron a detectar el problema del mando, de modo que se consideran exploratorias para esta decisión. La S espejo y semillas 51–54 aportan una comprobación adicional. [Calibración simulada](RAIL_SIMULATION_CALIBRATION.md).
+
 **Título de trabajo.** *When Turning and Diving Compete: Tracking Limits of a Two-Thruster Underwater Vehicle with an Internal Moving Mass*.
 
 ## 1. Pregunta, contribución y literatura
