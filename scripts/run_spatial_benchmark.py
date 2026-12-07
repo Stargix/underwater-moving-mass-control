@@ -4,6 +4,7 @@ import argparse
 import importlib
 import json
 from pathlib import Path
+from time import perf_counter, time_ns
 
 from rov_mjlab.experiments import Pulse, TrialCfg, run_trial, save_trial
 from rov_mjlab.params import load_config
@@ -13,7 +14,7 @@ from rov_mjlab.spatial_metrics import evaluate
 from rov_mjlab.spatial_variants import random_plant
 
 
-def main():
+def argument_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="configs/thibault_rov_provisional.yaml")
     parser.add_argument(
@@ -63,6 +64,33 @@ def main():
     parser.add_argument("--current", type=float, nargs=3, default=(0, 0, 0))
     parser.add_argument("--pulse", type=float, nargs=5, action="append", default=[])
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--resume", action="store_true", help="Skip completed trials in this output")
+    return parser
+
+
+def trial_settings(args):
+    return json.loads(json.dumps({
+        key: str(value) if isinstance(value, Path) else value
+        for key, value in vars(args).items() if key != "resume"
+    }))
+
+
+def check_saved_settings(args):
+    settings = trial_settings(args)
+    path = args.output / "settings.json"
+    if path.exists():
+        saved = json.loads(path.read_text())
+        # Older runs used this estimator default before it became a CLI option.
+        saved.setdefault("velocity_filter_s", 0.15)
+        if saved != settings:
+            different = sorted(key for key in saved.keys() | settings.keys()
+                               if saved.get(key) != settings.get(key))
+            raise ValueError(f"Saved settings differ in {args.output}: {', '.join(different)}")
+    return settings
+
+
+def main():
+    parser = argument_parser()
     args = parser.parse_args()
     references = suite()
     if set(args.cases) - references.keys():
@@ -83,23 +111,22 @@ def main():
             parser.error(f"{label} must contain unique values")
     if args.plant_config and len(args.plant_config) != len(set(args.plant_config)):
         parser.error("plant-config entries must be unique")
-    args.output.mkdir(parents=True, exist_ok=False)
-    (args.output / "settings.json").write_text(
-        json.dumps(
-            {
-                key: str(value) if isinstance(value, Path) else value
-                for key, value in vars(args).items()
-            },
-            indent=2,
-        )
-    )
+    settings = check_saved_settings(args)
+    args.output.mkdir(parents=True, exist_ok=args.resume)
+    settings_path = args.output / "settings.json"
+    if not settings_path.exists():
+        settings_path.write_text(json.dumps(settings, indent=2))
+    summary = args.output / "summary.json"
+    results = json.loads(summary.read_text()) if summary.exists() else []
+    completed = {(r["case"], r["plant"], r["seed"], r["controller"]) for r in results}
+    if len(completed) != len(results):
+        parser.error(f"Duplicate trials in {summary}")
     vehicle = load_config(args.config)
     plant_paths = args.plant_config or [args.config]
     plants = [(str(path), load_config(path)) for path in plant_paths]
     plants.extend(
         (f"random_seed_{seed}", random_plant(vehicle, seed)) for seed in args.random_plant_seeds
     )
-    results = []
     cases = []
     for case in args.cases:
         if case in factorial():
@@ -131,6 +158,15 @@ def main():
         for plant_index, (plant_path, plant) in enumerate(plants):
             for seed in args.seeds:
                 for index, spec in enumerate(args.controller):
+                    if (case, plant_path, seed, spec) in completed:
+                        continue
+                    directory = args.output / case / f"plant_{plant_index}" / str(seed) / str(index)
+                    if directory.exists():
+                        # Preserve files written before an interrupted summary update.
+                        backup = args.output / ".interrupted" / str(time_ns())
+                        backup.parent.mkdir(exist_ok=True)
+                        directory.rename(backup)
+                    started = perf_counter()
                     module, name = spec.split(":", 1)
                     factory = getattr(importlib.import_module(module), name)
                     trial = run_trial(
@@ -161,7 +197,6 @@ def main():
                         factory(vehicle),
                         controller_name=spec,
                     )
-                    directory = args.output / case / f"plant_{plant_index}" / str(seed) / str(index)
                     metrics = evaluate(
                         trial,
                         args.horizontal_tolerance,
@@ -178,11 +213,12 @@ def main():
                             "seed": seed,
                             "controller": spec,
                             "metrics": metrics,
+                            "wall_seconds": perf_counter() - started,
                         }
                     )
                     temporary = args.output / "summary.json.tmp"
                     temporary.write_text(json.dumps(results, indent=2))
-                    temporary.replace(args.output / "summary.json")
+                    temporary.replace(summary)
 
 
 if __name__ == "__main__":

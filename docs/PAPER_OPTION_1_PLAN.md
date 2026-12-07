@@ -4,6 +4,20 @@
 
 **Actualización del 7 de diciembre.** El barrido original y la primera S se tratan como desarrollo. Al inspeccionar esa S se observaron saltos en el mando del carril de la cascada y oscilaciones del mando de los MPC. Por ello se evaluaron filtros de velocidad con semillas 7 y 8 en casos separados y alineados. La evaluación posterior utiliza un filtro común de 0,5 s y una cascada con filtro causal adicional de 0,15 s, anticipación de pitch de 6 s y recorrido completo. El tiempo de respuesta nominal del carro se ajustó a 0,1751 s en secuencias simuladas separadas. Se corrigió la derivada numérica de los motores en sus límites para las siguientes ejecuciones. La confirmación del caso de carril lento usa semillas 41–48, por separado de las usadas en desarrollo. La S original y la S de velocidad variable contribuyeron a detectar el problema del mando, de modo que se consideran exploratorias para esta decisión. La S espejo y semillas 51–54 aportan una comprobación adicional. [Calibración simulada](RAIL_SIMULATION_CALIBRATION.md).
 
+### Ejecución reanudable en WSL
+
+```bash
+cd ~/projects/rov-mjlab
+.venv/bin/python scripts/run_paper.py --check
+.venv/bin/python scripts/run_paper.py --workers 4
+```
+
+El lanzador muestra el total, el avance por bloque y una estimación del tiempo restante a partir del ritmo observado. La estimación pondera las pruebas NMPC, cuya duración es mayor. `Ctrl+C` detiene los procesos activos y conserva los ensayos registrados. Ejecutar el mismo comando reanuda los pendientes. `--status` consulta los contadores en otra terminal. Cada lote guarda su registro al lado de su carpeta de salida y `outputs/paper-option-1/progress.json` resume el progreso durante la ejecución.
+
+El manifiesto ejecutable contiene 297 ensayos del mapa de desarrollo, 288 del contraste de carril lento con controles aislados, 24 de transferencia espacial, 2 de coordinación, 8 de diagnóstico de optimización y 36 de sensibilidad y convergencia. El diagnóstico reutiliza las parejas MPC de la confirmación para el caso separado y alineado del carril lento, y añade la inversión. Las sensibilidades focalizadas cubren rigidez del servo, empuje, medio paso, ascenso, giro opuesto y corriente lateral. Los barridos adicionales y la variante estructural de carro de este documento quedan condicionados a qué hipótesis necesite refuerzo tras analizar la campaña. El final del lanzador indica que terminaron los ensayos de su manifiesto. La interpretación y las figuras se cierran a partir de sus resultados.
+
+Los registros anteriores conservan sus directorios. El mapa usa el `src` del commit `a8b5cfc`; la evaluación usa `outputs/option1-confirmatory-wsl-20261207/source_snapshot.tar.gz`, cuya huella verifica el lanzador. El registrador original emitió la huella vacía al cargar ese archivo fuera de la estructura `src`. Los índices de progreso registran la huella efectiva de la copia extraída y los nuevos ensayos la registran además en sus metadatos. Conservar el archivo al mover el estudio a otro equipo. La campaña usa la ruta CPU ya evaluada; los tiempos bajo carga paralela sirven para estimar el avance, y el análisis de latencia requiere ensayos seriales.
+
 **Título de trabajo.** *When Turning and Diving Compete: Tracking Limits of a Two-Thruster Underwater Vehicle with an Internal Moving Mass*.
 
 ## 1. Pregunta, contribución y literatura
