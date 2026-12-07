@@ -264,3 +264,17 @@ def slew_only_mpc(vehicle):
 def calibrated_rail_mpc(vehicle):
     """Nominal simulated rail fit from the independent calibration sequences."""
     return MPCController(vehicle, predictor=ReducedPredictor(vehicle, rail_lag_s=0.1751145493))
+
+
+def offline_slew_mpc(vehicle):
+    return MPCController(
+        vehicle, settings=MPCSettings(solver_budget_s=0.5, max_iterations=60),
+        predictor=ReducedPredictor(vehicle, rail_lag_s=0.0),
+    )
+
+
+def offline_calibrated_mpc(vehicle):
+    return MPCController(
+        vehicle, settings=MPCSettings(solver_budget_s=0.5, max_iterations=60),
+        predictor=ReducedPredictor(vehicle, rail_lag_s=0.1751145493),
+    )

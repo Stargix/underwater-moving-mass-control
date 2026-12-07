@@ -21,6 +21,12 @@ forecasts use the recorded future reference as input. The 2 s estimate uses
 few non-overlapping windows and is a diagnostic rather than a precise
 generalization estimate.
 
+The predictor variants are available through `calibrated_rail_mpc` and
+`calibrated_rail_nmpc`. The `offline_calibrated_mpc` and
+`offline_calibrated_nmpc` factories use a 0.5 s wall-clock budget and 60 solver
+iterations to diagnose optimization separately from the 20 ms control period.
+Their computation times must be reported along with their tracking results.
+
 The numerical values are from `scripts/calibrate_rail.py` on the nominal
 configuration. The command below saves raw position and reference signals as
 NPZ and the fit metrics as JSON in a fresh directory.
