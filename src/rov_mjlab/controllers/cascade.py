@@ -81,6 +81,19 @@ def cascade_vertical_008(vehicle):
     return CascadeController(vehicle, CascadeGains(max_vertical_speed_m_s=0.08))
 
 
+def cascade_full_rail(vehicle):
+    """Development candidate using the full configured rail stroke."""
+    return CascadeController(vehicle, CascadeGains(rail_reserve_m=0.0))
+
+
+def cascade_full_rail_preview_15(vehicle):
+    return CascadeController(vehicle, CascadeGains(rail_reserve_m=0.0, pitch_preview_s=1.5))
+
+
+def cascade_full_rail_preview_30(vehicle):
+    return CascadeController(vehicle, CascadeGains(rail_reserve_m=0.0, pitch_preview_s=3.0))
+
+
 class CascadeController:
     """Position/velocity guidance, pitch/heading feedback, and bounded allocation.
 

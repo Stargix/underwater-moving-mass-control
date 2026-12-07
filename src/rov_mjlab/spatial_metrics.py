@@ -51,6 +51,9 @@ def evaluate(
             "cross_track_rmse_m": float(np.sqrt(np.mean(cross[mask] ** 2))),
             "along_track_rmse_m": float(np.sqrt(np.mean(along[mask] ** 2))),
             "vertical_peak_m": float(np.max(np.abs(error[mask, 2]))),
+            "cross_track_peak_m": float(np.max(np.abs(cross[mask]))),
+            "along_track_peak_m": float(np.max(np.abs(along[mask]))),
+            "vertical_end_error_m": float(error[np.flatnonzero(mask)[-1], 2]),
         }
     # Assess every sample after the first maneuver begins, including transitions
     # between maneuvers and the final recovery.
@@ -74,6 +77,20 @@ def evaluate(
     rail_speed = np.asarray([state.get("rail_velocity_m_s", 0.0) for state in trial.states])
     rail_effort = np.asarray([state.get("rail_effort_n", 0.0) for state in trial.states])
     thrust = np.asarray([state.get("thrust_n", [0.0, 0.0]) for state in trial.states])
+    action_times = np.asarray([row["time_s"] for row in actions])
+    for name, begin, end in trial.reference.phases:
+        if name not in phases:
+            continue
+        state_mask = (times >= begin) & (times <= end)
+        action_mask = (action_times >= begin) & (action_times <= end)
+        phases[name]["rail_limit_fraction"] = float(np.mean(
+            (rail[state_mask] <= trial.vehicle.rail_range[0] + 1e-4)
+            | (rail[state_mask] >= trial.vehicle.rail_range[1] - 1e-4)
+        ))
+        phases[name]["rail_peak_speed_m_s"] = float(np.max(np.abs(rail_speed[state_mask])))
+        phases[name]["motor_saturation_fraction"] = (
+            float(np.mean(np.abs(motors[action_mask]) >= 0.999)) if np.any(action_mask) else None
+        )
     yaw_margin = None
     if getattr(trial.vehicle, "actuation_model", None) == "piecewise_static" and thrust.shape[
         1:

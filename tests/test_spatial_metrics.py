@@ -40,6 +40,20 @@ def test_incomplete_trial_cannot_succeed():
     assert not evaluate(trial)["tracking_success"]
 
 
+def test_phase_metrics_capture_error_and_actuator_limits():
+    trial = make_trial(error_at=30)
+    for state in trial.states:
+        if state["time_s"] == 30:
+            state["rail_position_m"] = 0.07
+            state["rail_velocity_m_s"] = 0.03
+    trial.actions = [{"time_s": 30.0, "applied_motors": [1.0, 0.0]}]
+    phase = evaluate(trial)["phases"]["depth_1"]
+    assert np.isclose(phase["vertical_peak_m"], 0.2)
+    assert phase["rail_limit_fraction"] > 0
+    assert np.isclose(phase["rail_peak_speed_m_s"], 0.03)
+    assert np.isclose(phase["motor_saturation_fraction"], 0.5)
+
+
 def test_temporal_gates_record_crossings_and_reject_missed_route():
     trial = make_trial()
     result = evaluate(trial)
