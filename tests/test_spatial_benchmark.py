@@ -38,6 +38,15 @@ def test_isolated_controls_keep_primitive_and_episode_clock():
             np.testing.assert_allclose(depth.sample(time)[0][2], combined.sample(time)[0][2])
 
 
+def test_factorial_grid_fits_transitions_between_speed_ramps():
+    for turn in (12, 8, 6):
+        for depth in (24, 16, 12):
+            for ref in factorial(turn, depth).values():
+                for start, duration, _ in ref.turns + ref.depths:
+                    assert start >= ref.ramp
+                    assert start + duration <= ref.duration_s - ref.stop
+
+
 def test_s_mirror_and_depth_reversal():
     cases = suite()
     left, right = cases["spatial_s"], cases["spatial_s_mirror"]

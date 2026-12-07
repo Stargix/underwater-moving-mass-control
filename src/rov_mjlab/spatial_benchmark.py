@@ -170,7 +170,8 @@ def factorial(turn_duration=8.0, depth_duration=16.0, depth=0.25, gap=4.0, turn_
     """Five phases share the same horizontal reference and episode length."""
     half = (turn_duration + depth_duration) / 2
     offsets = (-half - gap, -half / 2, 0, half / 2, half + gap)
-    turn_start = 12 + half + gap
+    # The earliest depth transition must begin after the six-second speed ramp.
+    turn_start = max(12 + half + gap, 6 + depth_duration + gap)
     center = turn_start + turn_duration / 2
     end = center + half + gap + depth_duration / 2
     duration = end + 8

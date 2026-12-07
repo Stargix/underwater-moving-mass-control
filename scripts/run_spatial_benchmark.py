@@ -36,6 +36,10 @@ def main():
         "--include-isolated", action="store_true",
         help="Include matched turn-only and depth-only controls for each factorial case",
     )
+    parser.add_argument(
+        "--only-isolated", action="store_true",
+        help="Run matched isolated controls without the combined factorial cases",
+    )
     parser.add_argument("--turn-durations", nargs="+", type=float, default=[8.0])
     parser.add_argument("--depth-durations", nargs="+", type=float, default=[16.0])
     parser.add_argument("--depth-distance", type=float, default=0.25)
@@ -62,6 +66,8 @@ def main():
     references = suite()
     if set(args.cases) - references.keys():
         parser.error("Unknown reference case")
+    if args.only_isolated and set(args.cases) - factorial().keys():
+        parser.error("--only-isolated requires factorial cases")
     for label in (
         "cases",
         "seeds",
@@ -108,8 +114,9 @@ def main():
                             args.depth_distance,
                             turn_direction=direction,
                         )[case]
-                        cases.append((name, ref))
-                        if args.include_isolated:
+                        if not args.only_isolated:
+                            cases.append((name, ref))
+                        if args.include_isolated or args.only_isolated:
                             controls = isolated_factorial(
                                 turn_duration, depth_duration, args.depth_distance,
                                 turn_direction=direction,
