@@ -16,6 +16,10 @@ The study asks how a limit on the carriage reference rate affects 3D tracking, a
 
 ## Figures and captions
 
+**Final fixed-clock result.** All 56 trials completed and used the same frozen evaluation source. The mean depth-only peak was 3.33 cm on the nominal plant and 5.26 cm on the slow plant. Adding the aligned turn increased the peak by 0.41 cm on the nominal plant and 0.34 cm on the slow plant. Every paired aligned difference was positive. The later turn changed the peak by zero in all pairs because it was outside the prediction horizon during the descent. On the slow plant the aligned case and the isolated descent each passed 1/4 episodes, and their matched turn-only control passed 4/4. Under this protocol the main difference is the sensitivity of depth tracking to the actuator limit. The aligned turn adds a smaller penalty on both plants. The earlier benefit of doing depth first should be stated for its original episode schedule. This experiment keeps the descent clock fixed and yields a much smaller change from shifting the turn. The results support limited claims about this controller, two simulated plant profiles and the tested maneuver.
+
+See `FIXED_CLOCK_RESULTS.md` for the full table and `fixed_clock_pairs.csv` for the individual comparisons.
+
 1. **Protocol.** Commanded horizontal course rate and descent rate in the three fixed-clock conditions. The shaded interval is the common depth maneuver. The isolated controls remove one maneuver while preserving the others' clock.
 2. **Original confirmation.** Peak absolute vertical error within each descent for seeds 41–48. Bars show means, and markers encode the full-episode result at the original thresholds. The dotted line is the vertical corridor tolerance. A failure below the line may arise outside the descent window, at a gate, or on another axis.
 3. **Mechanism traces.** Matched seed 41, aligned at descent onset. The shaded interval indicates the depth maneuver. Plot the signed depth tracking error, carriage position and applied reference, pitch and horizontal speed. Seed 41 is the first confirmation seed, selected by index rather than outcome.
