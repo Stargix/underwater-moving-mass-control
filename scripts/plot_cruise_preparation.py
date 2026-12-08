@@ -14,21 +14,23 @@ class CruiseReference:
     def __init__(self, archive):
         self.name = Path(archive).stem
         with np.load(archive) as data:
-            t, position, velocity = (data[k] for k in ("time_s", "position_m", "velocity_m_s"))
-        if t[0] != 0 or np.any(np.diff(t) <= 0):
-            raise ValueError("Reference clock must start at zero and increase")
-        self.duration_s = float(t[-1])
+            self.duration_s = float(data["time_s"][-1])
+            prefix = "preview_" if "preview_time_s" in data else ""
+            t, position, velocity = (data[prefix + k] for k in
+                                     ("time_s", "position_m", "velocity_m_s"))
+        if t[0] != 0 or np.any(np.diff(t) <= 0) or t[-1] < self.duration_s:
+            raise ValueError("Reference clock must start at zero, increase, and cover the trial")
         self.spline = CubicHermiteSpline(t, position, velocity)
 
     def preview(self, times):
-        t = np.clip(times, 0, self.duration_s)
+        t = np.clip(times, 0, self.spline.x[-1])
         return self.spline(t), self.spline(t, nu=1)
 
     def sample(self, time_s):
         return self.preview(time_s)
 
     def acceleration(self, time_s):
-        return self.spline(np.clip(time_s, 0, self.duration_s), nu=2)
+        return self.spline(np.clip(time_s, 0, self.spline.x[-1]), nu=2)
 
 def save(fig, output, name):
     for ext in ("png", "pdf"):
