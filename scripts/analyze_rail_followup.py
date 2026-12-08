@@ -52,6 +52,35 @@ def main():
                             "peak_error_nominal_m": a["peak_absolute_error_m"],
                             "peak_error_matched_m": b["peak_absolute_error_m"],
                             "peak_error_delta_matched_minus_nominal_m": b["peak_absolute_error_m"] - a["peak_absolute_error_m"]})
+    indexed = {(r["stage"], r["case"], r["seed"], r["controller"]): r["metrics"] for r in rows}
+    interactions = []
+    timing = []
+    for row in rows:
+        stage, case, seed, controller = (row[k] for k in ("stage", "case", "seed", "controller"))
+        if stage.startswith("phase_") and not case.endswith(("_turn_only", "_depth_only")):
+            turn = indexed.get((stage, case + "_turn_only", seed, controller))
+            depth = indexed.get((stage, case + "_depth_only", seed, controller))
+            if turn is not None and depth is not None:
+                combined = row["metrics"]
+                isolated_pass = bool(turn["tracking_success"] and depth["tracking_success"])
+                interactions.append({"stage": stage, "case": case, "seed": seed,
+                    "controller": controller, "turn_success": int(turn["tracking_success"]),
+                    "depth_success": int(depth["tracking_success"]),
+                    "combined_success": int(combined["tracking_success"]),
+                    "isolated_pass_combined_fail": int(isolated_pass and not combined["tracking_success"])})
+        if stage == "same_path_timing" and case == "spatial_s":
+            other = indexed.get((stage, "spatial_s_variable_speed", seed, controller))
+            if other is not None:
+                base = row["metrics"]
+                timing.append({"seed": seed, "controller": controller,
+                    "success_original": int(base["tracking_success"]),
+                    "success_variable": int(other["tracking_success"]),
+                    "peak_error_original_m": base["peak_absolute_error_m"],
+                    "peak_error_variable_m": other["peak_absolute_error_m"],
+                    "peak_error_delta_variable_minus_original_m": other["peak_absolute_error_m"] - base["peak_absolute_error_m"]})
+    write_csv(args.output / "phase_interactions.csv", interactions)
+    write_csv(args.output / "timing_pairs.csv", timing)
+    print(f"Saved {len(interactions)} phase triplets and {len(timing)} timing pairs")
     write_csv(args.output / "followup_summary.csv", summaries)
     write_csv(args.output / "matched_model_pairs.csv", comparisons)
     print(f"Saved {len(summaries)} group summaries and {len(comparisons)} matched model pairs in {args.output}")
