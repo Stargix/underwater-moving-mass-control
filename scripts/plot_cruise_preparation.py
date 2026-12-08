@@ -84,7 +84,8 @@ def main():
         ax.grid(alpha=.19)
     save(fig,args.output,"03_rail_response")
 
-    fig=plt.figure(figsize=(10,6.5),layout="constrained")
+    fig=plt.figure(figsize=(11,6.3),layout="constrained")
+    fig.get_layout_engine().set(wspace=.16)
     spatial=fig.add_subplot(121,projection="3d")
     plan=fig.add_subplot(222)
     depth=fig.add_subplot(224)
@@ -102,8 +103,9 @@ def main():
         spatial.scatter(*pos[-1],color=color,s=10)
         plan.plot(*pos[:,:2].T,color=color,label=label)
         depth.plot(arc,-100*pos[:,2],color=color)
-    spatial.set(xlabel="x (m)",ylabel="y (m)",zlabel="z relative (m)",title="A  ·  MuJoCo replay witnesses")
-    spatial.set_box_aspect((2,1,.6))
+    spatial.set(xlabel="x (m)",ylabel="y (m)",zlabel="Relative z (m)",
+                title="A  ·  MuJoCo replay witnesses\nVertical scale expanded", zticks=[-.2,-.1,0])
+    spatial.set_box_aspect((2,1,.6),zoom=.82)
     plan.set(xlabel="x (m)",ylabel="y (m)",title="B  ·  Horizontal geometry")
     plan.legend(loc="best",fontsize=7,frameon=False,ncol=2)
     depth.set(xlabel="Distance along reference (m)",ylabel="Depth change (cm)",title="C  ·  Depth demand")
