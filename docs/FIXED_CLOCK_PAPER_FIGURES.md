@@ -66,9 +66,9 @@ architecture and dimensions of interest.
 **Figure 2. Fixed-clock benchmark.** Top-down reference tracks for the isolated
 descent and three turn schedules. The depth reference descends 0.25 m
 between 24 and 40 s in every descent condition. The 90° course change lasts 8 s
-and starts at 12, 28 or 44 s. All turns in this experiment are in the
-positive course direction. The mirrored spatial S was evaluated in a separate
-spatial suite. Matched turn-only controls follow the respective
+and starts at 12, 28 or 44 s. The original seven references use positive
+course turns. A paired follow-up mirrors the aligned turn and its turn-only
+control. Matched turn-only controls follow the respective
 top-down track at constant depth. The shaded interval is the scoring window
 for peak depth error. The standalone protocol figure shows the same
 intervention with the vertical reference plotted as a rate.
@@ -97,13 +97,24 @@ mean [min, max]. Full-episode pass counts include horizontal, vertical and
 along-track corridor and gate checks. Turn-only trials provide complementary
 full-episode counts.
 
-**Supplementary figure. Spatial references.** S-dive from the nominal
-command replay and the independently prescribed helix, shown from a common
-relative depth origin. Coordinates are in metres. The depth axis is
-vertically exaggerated by a factor of four. Dashed and dash-dotted lines
-identify the helix entry and exit. The solid segment is the full turn from
-7.00 to 34.23 s. Use as a visual description of
-the separate spatial tracking protocol.
+**Supplementary figure. Selected helix.** The independently prescribed 1.5
+reference descends about 16 cm with a 0.78 m core radius and a total 360-degree
+heading change, including its smooth transitions. At 0.18 m/s, eight paired
+noise seeds complete under each of the nominal and slow-reference plants. The
+99%-progress completion gate and 5 cm lateral / 4 cm vertical corridor are
+different from the fixed-clock full-episode tracking criteria. Each actual
+plant is initialized at its own level-cruise trim. The CUDA controller retains
+the nominal model. The selected reference was chosen after viewing geometric
+candidates and is evaluated as a supplementary case.
+
+The selected helix has mean time-sampled lateral and vertical RMSE 0.649 and
+0.398 cm at nominal slew and 0.653 and 0.432 cm at slow slew. Largest peak
+lateral and vertical errors through the first completion gate are 3.87 and
+2.56 cm at nominal slew and 3.85 and 3.17 cm at slow slew. All 16 pass that
+gate and stay within the geometric corridor up to it. The visualized trace
+extends beyond this gate and the scoring window is explicit in the results.
+These numerical results refer to the selected helix, not the earlier helix
+and not the withdrawn 14.9% speed claim.
 
 ## Reproduce the figures
 
@@ -137,3 +148,31 @@ and LaTeX table (booktabs), and per-trial CSVs. Use fixed-clock evidence in
 the main results. The corrected S and the prescribed helix can illustrate
 spatial tracking as support under their own protocol. Their speed schedules
 coincide at the configured ceiling.
+
+## Selected helix reproduction
+
+    OPENBLAS_NUM_THREADS=1 .venv/bin/python scripts/run_selected_helix.py --output outputs/selected-helix-v1
+    .venv/bin/python scripts/analyze_selected_helix.py
+
+The first command creates a fresh output and does not resume partially
+completed batches. The selected reference is archived in
+`outputs/helix-slope-rotations/helix_1_5_rot0.npz`. The analysis uses ordered
+horizontal projection, stops scoring at the first 99%-progress valid finish,
+and reports continuous corridor pass separately from reaching that gate.
+
+## Mirrored-turn follow-up
+
+Sixteen additional simulations mirror the aligned 90-degree turn and its
+turn-only control, for the same two plants and seeds 201 204. Compared with
+the matched depth-only control, mean increases in peak depth error are
+0.414 cm for the original turn and 0.422 cm for the mirrored turn at 20 mm/s.
+At 10 mm/s they are 0.340 and 0.346 cm. Mirrored aligned full-episode passes
+are 4/4 and 1/4, and mirrored turn-only passes are 4/4 at both rates.
+These are descriptive results for four paired noise realizations.
+
+    PYTHONPATH=outputs/paper-option-1/evaluation-source/src OPENBLAS_NUM_THREADS=1       .venv/bin/python scripts/run_fixed_clock_mirrored.py
+    .venv/bin/python scripts/analyze_fixed_clock_mirrored.py
+
+Use `outputs/mirrored-analysis-v1/paired.csv` and
+`outputs/mirrored-analysis-v1/mirrored_pairs.pdf` for the individual pairs.
+The same nominal controller is used across plant configurations.
