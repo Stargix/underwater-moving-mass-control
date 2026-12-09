@@ -66,7 +66,9 @@ architecture and dimensions of interest.
 **Figure 2. Fixed-clock benchmark.** Top-down reference tracks for the isolated
 descent and three turn schedules. The depth reference descends 0.25 m
 between 24 and 40 s in every descent condition. The 90° course change lasts 8 s
-and starts at 12, 28 or 44 s. Matched turn-only controls follow the respective
+and starts at 12, 28 or 44 s. All turns in this experiment are in the
+positive course direction. The mirrored spatial S was evaluated in a separate
+spatial suite. Matched turn-only controls follow the respective
 top-down track at constant depth. The shaded interval is the scoring window
 for peak depth error. The standalone protocol figure shows the same
 intervention with the vertical reference plotted as a rate.
@@ -98,7 +100,9 @@ full-episode counts.
 **Supplementary figure. Spatial references.** S-dive from the nominal
 command replay and the independently prescribed helix, shown from a common
 relative depth origin. Coordinates are in metres. The depth axis is
-vertically exaggerated by a factor of four. Use as a visual description of
+vertically exaggerated by a factor of four. Dashed and dash-dotted lines
+identify the helix entry and exit. The solid segment is the full turn from
+7.00 to 34.23 s. Use as a visual description of
 the separate spatial tracking protocol.
 
 ## Reproduce the figures
@@ -121,7 +125,8 @@ by the S-dive and prescribed helix on their own axes. The original atlas shows
 the 14 reference definitions from the spatial suite, including the spatial S,
 its mirror and its time-warped variant. Points are spaced 10 s apart in each
 archived reference clock. The dotted line is the horizontal projection at the
-initial depth. All tick values are in metres and the display exaggerates the
+initial depth. In the prescribed helix panel the dashed entry and dash-dotted
+exit surround the solid one-turn segment. All tick values are in metres and the display exaggerates the
 vertical axis by a factor of eight. The atlases show reference geometry.
 
 The results plotting script checks cohort identity, controller settings, reference metadata

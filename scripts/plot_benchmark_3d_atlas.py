@@ -1,6 +1,7 @@
 """Plot every reference in the paper benchmark and in the original spatial suite."""
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -52,10 +53,39 @@ def bounds(paths):
     return midpoint-half_span, midpoint+half_span
 
 
-def panel(ax, title, time, p, color, limits):
+def helix_core(archive):
+    report = json.loads(archive.with_name("report.json").read_text(encoding="utf-8"))
+    return tuple(report["core_s"])
+
+
+HELIX_STYLES = (("Entry", "#535E67", "--"), ("Helical turn", CRUISE_ORANGE, "-"),
+                ("Exit", "#535E67", "-."))
+
+
+def helix_handles():
+    return [Line2D([], [], color=color, ls=style, label=label)
+            for label, color, style in HELIX_STYLES]
+
+
+def draw_helix(ax, time, position, core):
+    """Split the archived curve exactly at the two reported core times."""
+    boundaries = (time[0], *core, time[-1])
+    for (start, end), (_, color, style) in zip(zip(boundaries, boundaries[1:]), HELIX_STYLES,
+                                               strict=True):
+        knots = np.r_[start, time[(time > start) & (time < end)], end]
+        ax.plot(*(np.interp(knots, time, axis) for axis in position.T),
+                color=color, ls=style, lw=1.5)
+    ax.view_init(elev=30, azim=-118)
+
+
+def panel(ax, title, time, p, color, limits, core=None):
     low, high = limits
     ax.plot(p[:, 0], p[:, 1], np.zeros(len(p)), color=".70", ls=":", lw=.8)
-    ax.plot(*p.T, color=color, lw=1.6)
+    if core is None:
+        ax.plot(*p.T, color=color, lw=1.6)
+        ax.view_init(elev=25, azim=-65)
+    else:
+        draw_helix(ax, time, p, core)
     marks = np.arange(10., time[-1], 10.)
     if marks.size:
         knots = [np.interp(marks, time, p[:, j]) for j in range(3)]
@@ -64,7 +94,6 @@ def panel(ax, title, time, p, color, limits):
     ax.scatter(*p[-1], color=".14", marker="s", s=21, depthshade=False)
     ax.set(xlim=(low[0], high[0]), ylim=(low[1], high[1]), zlim=(high[2], low[2]),
            xlabel="X (m)", ylabel="Y (m)")
-    ax.view_init(elev=25, azim=-65)
     ax.set_box_aspect((high-low)*[1., 1., 8.], zoom=.92)
     for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
         axis.set_major_locator(MaxNLocator(3))
@@ -81,8 +110,8 @@ def atlas(output, name, items, rows, columns, heading):
     fig.get_layout_engine().set(w_pad=.13)
     fig.suptitle(heading+"\nAll coordinates in metres · depth relative to start, vertical scale ×8",
                  fontsize=10.5, linespacing=1.5)
-    for i, (ax, (title, time, path, color, limits)) in enumerate(zip(axes.flat, items)):
-        panel(ax, f"({chr(97+i)}) {title}", time, path, color, limits)
+    for i, (ax, (title, *data)) in enumerate(zip(axes.flat, items)):
+        panel(ax, f"({chr(97+i)}) {title}", *data)
     for ax in list(axes.flat)[len(items):]:
         ax.set_axis_off()
     handles = [
@@ -91,6 +120,8 @@ def atlas(output, name, items, rows, columns, heading):
         Line2D([], [], color=".45", ls="none", marker="o", ms=3, label="Every 10 s"),
         Line2D([], [], color=".65", ls=":", label="Horizontal projection at starting depth"),
     ]
+    if any(len(item) == 6 for item in items):
+        handles.extend(helix_handles())
     fig.legend(handles=handles, loc="outside lower center", ncols=4, fontsize=8, frameon=False)
     save(fig, output, name)
 
@@ -105,7 +136,8 @@ def paper_atlas(output, trials):
     for label, path in SPATIAL_ARCHIVES:
         with np.load(path) as data:
             t, p = data["time_s"], relative_depth(data["position_m"])
-        items.append((label, t, p, CRUISE_ORANGE, bounds([p])))
+        item = (label, t, p, CRUISE_ORANGE, bounds([p]))
+        items.append((*item, helix_core(path)) if path.stem == "prescribed_helix" else item)
     atlas(output, "paper_benchmark_3d_atlas", items, 3, 3,
           "Fixed-clock benchmark (a–g) and separate cruise references (h–i)")
 

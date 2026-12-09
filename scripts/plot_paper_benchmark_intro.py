@@ -7,6 +7,7 @@ import numpy as np
 from matplotlib.lines import Line2D
 from matplotlib.patches import Ellipse, FancyArrowPatch, Rectangle
 
+from plot_benchmark_3d_atlas import draw_helix, helix_core, helix_handles
 from plot_fixed_clock_paper import (
     DESCENTS, DEPTH_START, END, LABELS, OUTPUT, SEEDS, cohort, decorate, load_reference, plt, save,
 )
@@ -104,14 +105,17 @@ def spatial_routes(output):
     fig.suptitle("Depth relative to the start (m), vertical scale ×4", fontsize=9)
     for ax, (title, path), color in zip(axes, sources, PATH_COLORS[1:3], strict=True):
         with np.load(path) as data:
-            p = data["position_m"].copy()
+            p, time = data["position_m"].copy(), data["time_s"]
         p = p-p[0]
         p[:, 2] *= -1
-        ax.plot(*p.T, color=color, lw=1.55)
+        if path.stem == "prescribed_helix":
+            draw_helix(ax, time, p, helix_core(path))
+        else:
+            ax.plot(*p.T, color=color, lw=1.55)
+            ax.view_init(elev=24, azim=-64)
         ax.scatter(*p[0], color=".20", marker="o", s=22, depthshade=False)
         ax.scatter(*p[-1], color=".20", marker="s", s=22, depthshade=False)
         ax.set(title=title, xlabel="X (m)", ylabel="Y (m)")
-        ax.view_init(elev=24, azim=-64)
         margin = .04*np.ptp(p, axis=0)
         low, high = p.min(axis=0)-margin, p.max(axis=0)+margin
         ax.set(xlim=(low[0], high[0]), ylim=(low[1], high[1]), zlim=(high[2], low[2]))
@@ -120,7 +124,8 @@ def spatial_routes(output):
         ax.locator_params(nbins=5)
     handles = [Line2D([], [], color=".18", ls="none", marker=m, label=label, ms=4)
                for m, label in (("o", "Start"), ("s", "Finish"))]
-    fig.legend(handles=handles, loc="outside lower center", frameon=False, ncols=2, fontsize=8)
+    handles.extend(helix_handles())
+    fig.legend(handles=handles, loc="outside lower center", frameon=False, ncols=5, fontsize=8)
     save(fig, output, "supp_spatial_tracking_routes")
 
 
