@@ -7,8 +7,8 @@ from pathlib import Path
 import json
 out=Path("outputs/helix-heading-variants")
 out.mkdir(parents=True,exist_ok=True)
-fig=plt.figure(figsize=(9,4),layout="constrained")
-for i,(name,angle) in enumerate((("left_90",450),("same_heading",360))):
+fig=plt.figure(figsize=(11,4),layout="constrained")
+for i,(name,angle) in enumerate((("left_90",450),("same_heading",360),("half_turn_more",540))):
     speed,radius,blend,approach,exit_time=.18,.78,4.,1.5,2.5
     omega=speed/radius
     start=approach+blend
@@ -25,7 +25,7 @@ for i,(name,angle) in enumerate((("left_90",450),("same_heading",360))):
     assert abs(yaw[-1]-np.deg2rad(angle))<1e-7
     np.savez_compressed(out/(name+".npz"),time_s=t,position_m=p,velocity_m_s=v,core_s=[start,end])
     (out/(name+".json")).write_text(json.dumps({"total_heading_degrees":float(np.degrees(yaw[-1])),"core_heading_degrees":float(angle-np.degrees(omega*blend)),"approach_s":approach,"exit_s":exit_time,"status":"prescribed reference, closed-loop evaluation pending"},indent=2))
-    ax=fig.add_subplot(1,2,i+1,projection="3d")
+    ax=fig.add_subplot(1,3,i+1,projection="3d")
     q=p*[1,1,-1]
     bounds=[0,start,end,duration]
     for a,b,c,style in zip(bounds[:-1],bounds[1:],[".4","#b34c00",".4"],["--","-","-."]):
@@ -33,9 +33,10 @@ for i,(name,angle) in enumerate((("left_90",450),("same_heading",360))):
         ax.plot(*q[mask].T,color=c,ls=style,lw=1.7)
     ax.scatter(*q[0],color="black",s=18)
     ax.scatter(*q[-1],color="black",marker="s",s=18)
-    ax.set(title="Left 90 degrees" if i==0 else "Same heading",xlabel="X (m)",ylabel="Y (m)",zlabel="Depth (m)")
+    ax.set(title=("Left 90 degrees","Same heading","Half turn more")[i],xlabel="X (m)",ylabel="Y (m)",zlabel="Depth (m)")
     ax.invert_zaxis()
-    ax.set_box_aspect(np.maximum(np.ptp(q,axis=0)*[1,1,4],.2))
-    ax.view_init(elev=28,azim=-110)
+    ax.set_box_aspect(np.maximum(np.ptp(q,axis=0)*[1,1,8],.2))
+    ax.view_init(elev=25,azim=-65)
+fig.suptitle("Depth relative to start (m), vertical scale x8")
 fig.savefig(out/"helix_heading_variants.pdf")
 fig.savefig(out/"helix_heading_variants.png",dpi=200)
