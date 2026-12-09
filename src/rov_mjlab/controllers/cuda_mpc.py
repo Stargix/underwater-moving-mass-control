@@ -3,6 +3,8 @@ import torch
 
 from rov_mjlab.controllers.cuda_predictor import reduced_step
 
+_QUADRATIC_CONSTANTS = {}
+
 
 def quadratic_batch(initial, plan, targets, cfg, previous_action, *, lag=0.0, trim=None, trim_weight=40.0):
     """Match MPCController._quadratic for a batch of independent plans."""
@@ -35,16 +37,20 @@ def quadratic_batch(initial, plan, targets, cfg, previous_action, *, lag=0.0, tr
         jacobians.append(sensitivity[:,:10].clone())
         residuals.append(residual)
         state = following
-    weights = torch.tensor([60,60,250,6,6,25,.8,.10,.2,.12],device=device,dtype=dtype).repeat(horizon,1)
-    weights[-1] *= 2
+    key = (horizon, device, dtype)
+    if key not in _QUADRATIC_CONSTANTS:
+        weights = torch.tensor([60,60,250,6,6,25,.8,.10,.2,.12],device=device,dtype=dtype).repeat(horizon,1)
+        weights[-1] *= 2
+        action_weights = torch.tensor([.18,.18,.03],device=device,dtype=dtype).repeat(horizon)
+        shift = torch.eye(horizon*3,dtype=dtype,device=device)
+        shift[3:,:-3] -= torch.eye(horizon*3-3,dtype=dtype,device=device)
+        penalty = torch.diag(action_weights)+.5*shift.T@shift
+        _QUADRATIC_CONSTANTS[key] = weights.sqrt(), penalty
+    root_weights, penalty = _QUADRATIC_CONSTANTS[key]
     jac = torch.stack(jacobians,dim=1)
     residual = torch.stack(residuals,dim=1)
-    matrix=(jac*weights.sqrt()[None,:,:,None]).reshape(batch,horizon*10,horizon*3)
-    weighted=(residual*weights.sqrt()).reshape(batch,horizon*10,1)
-    action_weights=torch.tensor([.18,.18,.03],device=device,dtype=dtype).repeat(horizon)
-    shift=torch.eye(horizon*3,dtype=dtype,device=device)
-    shift[3:,:-3]-=torch.eye(horizon*3-3,dtype=dtype,device=device)
-    penalty=torch.diag(action_weights)+.5*shift.T@shift
+    matrix=(jac*root_weights[None,:,:,None]).reshape(batch,horizon*10,horizon*3)
+    weighted=(residual*root_weights).reshape(batch,horizon*10,1)
     H=matrix.transpose(1,2)@matrix+penalty
     g=(matrix.transpose(1,2)@weighted).squeeze(-1)+plan.reshape(batch,-1)@penalty
     g[:,:3]-=.5*previous_action
@@ -65,7 +71,7 @@ def solve_box_qp(H, g, plan, iterations=300):
     if iterations < 1:
         raise ValueError("iterations must be positive")
     lower, upper = -1.0-plan, 1.0-plan
-    lipschitz = torch.linalg.eigvalsh(H)[:, -1].clamp_min(1e-12)
+    lipschitz = H.abs().sum(dim=2).amax(dim=1).clamp_min(1e-12)
     step = 1.0/lipschitz[:,None]
     x = torch.zeros_like(g)
     y = x.clone()

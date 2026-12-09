@@ -1,13 +1,19 @@
 """Batched CUDA equivalent of the reduced prediction model."""
 import torch
 
+_CONSTANTS = {}
+
 
 def reduced_step(state, action, cfg, dt, rail_lag_s=0.0):
     """Integrate with the same state ordering and substeps as ReducedPredictor."""
     x = state.clone()
     action = action.to(dtype=x.dtype, device=x.device)
     def tensor(value):
-        return torch.as_tensor(value, dtype=x.dtype, device=x.device)
+        key = (tuple(value) if not hasattr(value, "shape") or len(value.shape) == 1
+               else (value.shape, value.tobytes()), x.dtype, x.device)
+        if key not in _CONSTANTS:
+            _CONSTANTS[key] = torch.as_tensor(value, dtype=x.dtype, device=x.device)
+        return _CONSTANTS[key]
     added = tensor(cfg.added_mass)
     mass = cfg.mass + added[:3]
     inertia = tensor(cfg.total_inertia) + added[3:]
