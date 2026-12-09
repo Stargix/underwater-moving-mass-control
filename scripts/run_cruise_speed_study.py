@@ -32,6 +32,7 @@ TRIM_RATE = .015
 YAW_MAX = .48
 ACCEL_MAX = .055
 TRIM_WEIGHT = 40.
+_SCHEDULE_CACHE = {}
 
 class PathGeometry:
     def __init__(self, case):
@@ -143,7 +144,9 @@ def run(job):
     case,method,seed,output=job
     cfg=vehicle("nominal")
     geometry=PathGeometry(case)
-    s,constant,adaptive,trim=schedule(geometry,cfg)
+    if case not in _SCHEDULE_CACHE:
+        _SCHEDULE_CACHE[case] = schedule(geometry, cfg)
+    s,constant,adaptive,trim = _SCHEDULE_CACHE[case]
     speeds=np.full_like(s,START_SPEED if method=="fixed" else constant)
     if method.startswith("adaptive"):
         speeds=adaptive
