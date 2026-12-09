@@ -93,7 +93,14 @@ class PlanningFailure(ValueError):
     pass
 
 
-def schedule(geometry, cfg, smoothing=2.):
+def course_rate_per_progress(spline, progress):
+    tangent = spline(progress, 1)[..., :2]
+    acceleration = spline(progress, 2)[..., :2]
+    return np.abs(tangent[..., 0]*acceleration[..., 1] -
+                  tangent[..., 1]*acceleration[..., 0]) / np.sum(tangent**2, axis=-1)
+
+
+def schedule(geometry, cfg, smoothing=2., *, dense_course=False, match_boundary=False):
     s=np.linspace(0.,geometry.length,81)
     d=geometry.spline(s,1)
     dd=geometry.spline(s,2)
@@ -103,17 +110,28 @@ def schedule(geometry, cfg, smoothing=2.):
     rail,motor=estimates[:,:,0],estimates[:,:,1]
     valid=(np.abs(rail)<=cfg.rail_range[1]-TRIM_RESERVE)&(np.abs(motor)<=.8)&(curvature[:,None]*SPEEDS<=YAW_MAX)
     ds=np.diff(s)
+    course_edge = np.ones((len(ds), len(SPEEDS), len(SPEEDS)), dtype=bool)
+    if dense_course:
+        # Bound interpolated course demand on each edge using its maximum speed.
+        samples = s[:-1, None] + ds[:, None]*np.linspace(0., 1., 101)
+        peak_rate = course_rate_per_progress(geometry.spline, samples).max(axis=1)
+        edge_speed = np.maximum(SPEEDS[:, None], SPEEDS[None, :])
+        course_edge = peak_rate[:, None, None]*edge_speed <= YAW_MAX
     slew=np.abs(np.diff(rail,axis=0))*SPEEDS/ds[:,None]
-    constant_indices=np.flatnonzero(valid.all(axis=0)&(slew<=TRIM_RATE).all(axis=0))
+    constant_course = np.diagonal(course_edge, axis1=1, axis2=2).all(axis=0)
+    constant_indices=np.flatnonzero(valid.all(axis=0)&(slew<=TRIM_RATE).all(axis=0)&constant_course)
     if not constant_indices.size:
         const = None
     else:
         const = SPEEDS[int(constant_indices[-1])]
+    if match_boundary and (const is None or smoothing == 2.):
+        raise PlanningFailure("Matched boundaries require a feasible constant and the acceleration-change planner")
     # The dynamic program includes the fastest admissible constant as a feasible baseline.
     if smoothing != 2.:
         # Retain two consecutive speeds so the cost can penalize changes in acceleration.
         speed_change = SPEEDS[None, :] - SPEEDS[:, None]
-        costs = np.where(valid[0], 0., np.inf)
+        start = valid[0] & (SPEEDS == const) if match_boundary else valid[0]
+        costs = np.where(start, 0., np.inf)
         _, n = rail.shape
         parents = []
         previous_accel = None
@@ -122,7 +140,7 @@ def schedule(geometry, cfg, smoothing=2.):
             accel = speed_change / dt
             feasible = (np.abs(accel) <= ACCEL_MAX) & (
                 np.abs(rail[i, :, None] - rail[i+1]) <= TRIM_RATE * dt
-            ) & valid[i+1]
+            ) & valid[i+1] & course_edge[i]
             edge_cost = np.where(feasible, dt + 2 * speed_change**2, np.inf)
             if previous_accel is None:
                 costs = costs[:, None] + edge_cost
@@ -132,6 +150,8 @@ def schedule(geometry, cfg, smoothing=2.):
                 parents.append(transitions.argmin(axis=0))
                 costs = transitions.min(axis=0) + edge_cost
             previous_accel = accel
+        if match_boundary:
+            costs[:, SPEEDS != const] = np.inf
         if not np.isfinite(costs.min()):
             raise PlanningFailure("No adaptive schedule under the planning margins")
         a,b = np.unravel_index(costs.argmin(), (n,n))
@@ -147,7 +167,7 @@ def schedule(geometry, cfg, smoothing=2.):
         dt=distance/((SPEEDS[:,None]+SPEEDS[None,:])/2)
         admissible=(np.abs(SPEEDS[:,None]-SPEEDS[None,:])<=ACCEL_MAX*dt)
         admissible&=(np.abs(rail[i,:,None]-rail[i+1,None,:])<=TRIM_RATE*dt)
-        transition=np.where(admissible,cost[:,None]+dt+smoothing*(SPEEDS[:,None]-SPEEDS[None,:])**2,np.inf)
+        transition=np.where(admissible & course_edge[i],cost[:,None]+dt+smoothing*(SPEEDS[:,None]-SPEEDS[None,:])**2,np.inf)
         parent=transition.argmin(axis=0)
         parents.append(parent)
         cost=np.where(valid[i+1],transition[parent,np.arange(len(SPEEDS))],np.inf)

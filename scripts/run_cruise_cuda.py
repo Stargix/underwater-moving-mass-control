@@ -20,7 +20,7 @@ from rov_mjlab.sim.cuda_cruise_sensors import CruisePositionSensor
 from rov_mjlab.sim.mjlab_backend import MjWarpROV
 
 
-def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordered=False):
+def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordered=False, reference=None):
     if output.exists():
         raise FileExistsError(f"Choose a fresh output directory: {output}")
     if case not in (*CASES, "s_dive", "prescribed_helix") or method not in METHODS or not seeds or len(set(seeds)) != len(seeds):
@@ -29,14 +29,21 @@ def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordere
         raise ValueError("iterations must be positive")
     begin=perf_counter()
     cfg=vehicle("nominal")
-    geometry=PathGeometry(case)
-    s,constant,adaptive,trim=schedule(geometry,cfg,smoothing)
-    if method == "envelope_constant" and constant is None:
-        raise PlanningFailure("No constant speed under the planning margins")
-    speeds=np.full_like(s,START_SPEED if method=="fixed" else constant)
-    if method.startswith("adaptive"):
-        speeds=adaptive
-    ref=TimedPath(geometry,s,speeds,trim if method=="adaptive_speed_trim" else None)
+    if reference is None:
+        geometry=PathGeometry(case)
+        s,constant,adaptive,trim=schedule(geometry,cfg,smoothing)
+        if method == "envelope_constant" and constant is None:
+            raise PlanningFailure("No constant speed under the planning margins")
+        speeds=np.full_like(s,START_SPEED if method=="fixed" else constant)
+        if method.startswith("adaptive"):
+            speeds=adaptive
+        ref=TimedPath(geometry,s,speeds,trim if method=="adaptive_speed_trim" else None)
+    else:
+        ref = reference
+        geometry = ref.geometry
+        s = ref.clock(ref.ts)
+        speeds = ref.clock(ref.ts, 1)
+        trim = ref.trim(ref.ts) if ref.trim_curve is not None else np.zeros_like(s)
     ticks=round((ref.duration_s+2)*cfg.control_hz)
     target=np.zeros((ticks,10,10))
     trim_targets=np.zeros((ticks,10))
@@ -65,6 +72,7 @@ def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordere
     start=torch.tensor([motor,motor,rail],device="cuda",dtype=torch.float64).repeat(batch,1)
     queue=deque([start.clone() for _ in range(3)])
     pos_history=torch.empty((ticks+1,batch,3),device="cuda",dtype=torch.float32)
+    velocity_history=torch.empty_like(pos_history) if reference is not None else None
     rail_history=torch.empty((ticks+1,batch),device="cuda",dtype=torch.float32)
     ref_history=torch.empty_like(rail_history)
     action_history=torch.empty((ticks,batch,3),device="cuda",dtype=torch.float32)
@@ -80,6 +88,8 @@ def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordere
     graph=capture.graph
     state=sim.torch_state()
     pos_history[0].copy_(state["qpos"][:,:3])
+    if velocity_history is not None:
+        velocity_history[0].copy_(state["qvel"][:,:3])
     rail_history[0].copy_(state["qpos"][:,sim.rail_qpos_id])
     ref_history[0].copy_(state["rail_reference"])
     torch.cuda.synchronize()
@@ -112,6 +122,8 @@ def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordere
         wp.capture_launch(graph)
         state=sim.torch_state()
         pos_history[tick+1].copy_(state["qpos"][:,:3])
+        if velocity_history is not None:
+            velocity_history[tick+1].copy_(state["qvel"][:,:3])
         rail_history[tick+1].copy_(state["qpos"][:,sim.rail_qpos_id])
         ref_history[tick+1].copy_(state["rail_reference"])
         first_failure=torch.where((errors==0)&(state["errors"]!=0),tick+1,first_failure)
@@ -120,6 +132,7 @@ def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordere
     elapsed=perf_counter()-start_time
     pos,rails,railrefs,actions,residuals,errors,first_failure=[x.cpu().numpy() for x in
         (pos_history,rail_history,ref_history,action_history,residual_history,errors,first_failure)]
+    velocities = velocity_history.cpu().numpy() if velocity_history is not None else None
     output.mkdir(parents=True,exist_ok=False)
     rows=[]
     times=np.arange(ticks+1)/cfg.control_hz
@@ -132,10 +145,11 @@ def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordere
         score=projected[:last]
         d=output/f"{case}-{method}-{seed}"
         d.mkdir()
+        extra = {} if velocities is None else {"velocity_m_s": velocities[:stop,i]}
         np.savez_compressed(d/"trace.npz",times_s=times[:stop],position_m=pos[:stop,i],target_m=targets[:stop],
             projected=projected,rail_m=rails[:stop,i],rail_reference_m=railrefs[:stop,i],commands=actions[:stop-1,i],
             planned_s_m=s,planned_speed_m_s=speeds,planned_trim_m=trim,planned_time_s=ref.ts,
-            solver_residual=residuals[:stop-1,i])
+            solver_residual=residuals[:stop-1,i], **extra)
         row=dict(case=case,method=method,seed=seed,
                  actual_finish_s=float(times[finish[0]]) if finish.size else None,
                  simulation_error=int(errors[i]),
