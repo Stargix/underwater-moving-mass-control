@@ -112,6 +112,18 @@ Generate the vehicle, benchmark and supplementary introductory figures with:
 
     PYTHONPATH=outputs/paper-option-1/evaluation-source/src       .venv/bin/python scripts/plot_paper_benchmark_intro.py --output outputs/fixed-clock-paper-v2
 
+For the full 3D reference figures, including the original spatial suite:
+
+    PYTHONPATH=outputs/paper-option-1/evaluation-source/src       .venv/bin/python scripts/plot_benchmark_3d_atlas.py --output outputs/fixed-clock-paper-v2
+
+The paper atlas shows all seven fixed-clock references on common axes, followed
+by the S-dive and prescribed helix on their own axes. The original atlas shows
+the 14 reference definitions from the spatial suite, including the spatial S,
+its mirror and its time-warped variant. Points are spaced 10 s apart in each
+archived reference clock. The dotted line is the horizontal projection at the
+initial depth. All tick values are in metres and the display exaggerates the
+vertical axis by a factor of eight. The atlases show reference geometry.
+
 The results plotting script checks cohort identity, controller settings, reference metadata
 and equality of physical plant parameters other than carriage reference
 slew. It verifies the mechanism traces against the logged rail reference
