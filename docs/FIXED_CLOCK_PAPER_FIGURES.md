@@ -56,13 +56,22 @@ The turn contrast therefore supplies no evidence of motor magnitude saturation.
 
 ## Captions
 
-**Figure 1. Fixed-clock maneuver protocol.** The depth reference descends 0.25 m
-between 24 and 40 s. The 90° course change lasts 8 s and starts at 12, 28 or
-44 s. The isolated descent removes the course change. Matched turn-only
-controls remove the descent. The shaded interval is the common descent window
-used for peak depth error.
+**Figure 1. Vehicle actuation.** Schematic of the simulated vehicle. Two
+longitudinal fixed thrusters provide common thrust for surge and differential
+thrust for yaw. The longitudinal carriage moves the 0.48 kg internal mass
+through ±70 mm, shifting trim. The intervention sets the carriage reference
+slew limit to 20 or 10 mm/s. The schematic represents the simulated
+architecture and dimensions of interest.
 
-**Figure 2. Carriage reference slew and depth tracking in the isolated and
+**Figure 2. Fixed-clock benchmark.** Top-down reference tracks for the isolated
+descent and three turn schedules. The depth reference descends 0.25 m
+between 24 and 40 s in every descent condition. The 90° course change lasts 8 s
+and starts at 12, 28 or 44 s. Matched turn-only controls follow the respective
+top-down track at constant depth. The shaded interval is the scoring window
+for peak depth error. The standalone protocol figure shows the same
+intervention with the vertical reference plotted as a rate.
+
+**Figure 3. Carriage reference slew and depth tracking in the isolated and
 aligned-turn descents.** Traces show the mean and pointwise min–max over seeds
 201–204. The dotted curves in (a, b) show the mean rail reference after
 clipping and slew limiting. The gray horizontal line marks 70 mm of forward
@@ -72,7 +81,7 @@ Panels (e, f) show simulated pitch. Panels (g, h) show signed depth error
 (actual depth minus reference depth), with the vertical corridor at ±5 cm.
 Light gray marks the descent and dark gray marks the aligned turn.
 
-**Figure 3. Paired peak depth error.** Panel (a) joins the two plant settings
+**Figure 4. Paired peak depth error.** Panel (a) joins the two plant settings
 for the same maneuver and noise realization. The dotted line marks the 5 cm
 vertical corridor threshold. Each point is the maximum absolute error in the
 descent window. Panel (b) shows the change from adding each turn to the
@@ -86,6 +95,12 @@ mean [min, max]. Full-episode pass counts include horizontal, vertical and
 along-track corridor and gate checks. Turn-only trials provide complementary
 full-episode counts.
 
+**Supplementary figure. Spatial references.** S-dive from the nominal
+command replay and the independently prescribed helix, shown from a common
+relative depth origin. Coordinates are in metres. The depth axis is
+vertically exaggerated by a factor of four. Use as a visual description of
+the separate spatial tracking protocol.
+
 ## Reproduce the figures
 
 From the repository root, using the recorded outputs and frozen source:
@@ -93,7 +108,11 @@ From the repository root, using the recorded outputs and frozen source:
     PYTHONPATH=outputs/paper-option-1/evaluation-source/src \
       .venv/bin/python scripts/plot_fixed_clock_paper.py --output outputs/fixed-clock-paper-v2
 
-The script checks cohort identity, controller settings, reference metadata
+Generate the vehicle, benchmark and supplementary introductory figures with:
+
+    PYTHONPATH=outputs/paper-option-1/evaluation-source/src       .venv/bin/python scripts/plot_paper_benchmark_intro.py --output outputs/fixed-clock-paper-v2
+
+The results plotting script checks cohort identity, controller settings, reference metadata
 and equality of physical plant parameters other than carriage reference
 slew. It verifies the mechanism traces against the logged rail reference
 and phase peak metric. Outputs include vector PDFs, PNG previews, a Markdown
