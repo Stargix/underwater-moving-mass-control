@@ -26,7 +26,7 @@ for i,(name,angle) in enumerate((("left_90",450),("same_heading",360),("half_tur
     np.savez_compressed(out/(name+".npz"),time_s=t,position_m=p,velocity_m_s=v,core_s=[start,end])
     (out/(name+".json")).write_text(json.dumps({"total_heading_degrees":float(np.degrees(yaw[-1])),"core_heading_degrees":float(angle-np.degrees(omega*blend)),"approach_s":approach,"exit_s":exit_time,"status":"prescribed reference, closed-loop evaluation pending"},indent=2))
     ax=fig.add_subplot(1,3,i+1,projection="3d")
-    q=np.column_stack((-p[:,1],p[:,0],-p[:,2]))
+    q=np.column_stack((p[:,1],-p[:,0],-p[:,2]))
     bounds=[0,start,end,duration]
     for a,b,c,style in zip(bounds[:-1],bounds[1:],[".4","#b34c00",".4"],["--","-","-."]):
         mask=(t>=a)&(t<=b)
@@ -37,6 +37,6 @@ for i,(name,angle) in enumerate((("left_90",450),("same_heading",360),("half_tur
     ax.invert_zaxis()
     ax.set_box_aspect(np.maximum(np.ptp(q,axis=0)*[1,1,8],.2))
     ax.view_init(elev=25,azim=-65)
-fig.suptitle("Rotated 90 degrees; depth relative to start, vertical scale x8")
-fig.savefig(out/"helix_heading_variants_rotated.pdf")
-fig.savefig(out/"helix_heading_variants_rotated.png",dpi=200)
+fig.suptitle("Rotated view; depth relative to start, vertical scale x8")
+fig.savefig(out/"helix_heading_variants_front.pdf")
+fig.savefig(out/"helix_heading_variants_front.png",dpi=200)
