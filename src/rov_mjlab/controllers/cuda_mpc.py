@@ -85,3 +85,45 @@ def solve_box_qp(H, g, plan, iterations=300):
     grad = torch.bmm(H,x.unsqueeze(-1)).squeeze(-1)+g
     residual = (x-torch.clamp(x-grad,min=lower,max=upper)).abs().amax(dim=1)
     return x, residual
+
+
+class CapturedMPC:
+    """Replay the same MPC quadratic and box solver without CPU transfers.
+
+    Inputs and outputs remain on the CUDA device. The caller owns plant state,
+    sensor history and warm-start shifting, and must inspect solver residuals.
+    """
+
+    def __init__(self, cfg, batch, horizon=10, lag=0.0, iterations=300, trim=False):
+        self.cfg, self.batch, self.horizon = cfg, batch, horizon
+        dtype, device = torch.float64, torch.device("cuda")
+        self.initial = torch.zeros((batch, 12), dtype=dtype, device=device)
+        self.plan = torch.zeros((batch, horizon, 3), dtype=dtype, device=device)
+        self.targets = torch.zeros((batch, horizon, 10), dtype=dtype, device=device)
+        self.previous = torch.zeros((batch, 3), dtype=dtype, device=device)
+        self.trim = torch.zeros((batch, horizon), dtype=dtype, device=device) if trim else None
+        def compute():
+            H,g,p = quadratic_batch(self.initial,self.plan,self.targets,cfg,self.previous,lag=lag,trim=self.trim)
+            correction,residual = solve_box_qp(H,g,p.reshape(batch,-1),iterations)
+            return p,correction,residual
+        compute()
+        torch.cuda.synchronize()
+        self.graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(self.graph):
+            self.base,self.correction,self.residual = compute()
+        torch.cuda.synchronize()
+
+    def step(self, initial, plan, targets, previous, trim=None):
+        self.initial.copy_(initial)
+        self.plan.copy_(plan)
+        self.targets.copy_(targets)
+        self.previous.copy_(previous)
+        if self.trim is not None:
+            if trim is None:
+                raise ValueError("trim targets are required")
+            self.trim.copy_(trim)
+        elif trim is not None:
+            raise ValueError("this graph does not accept trim targets")
+        self.graph.replay()
+        updated = (self.base.reshape(self.batch,-1)+self.correction).clamp(-1,1)
+        return updated.reshape(self.batch,self.horizon,3),self.residual

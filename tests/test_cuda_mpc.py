@@ -46,3 +46,23 @@ def test_box_qp_matches_scipy_solution():
     x,residual=solve_box_qp(make(h),make(g),make(plan),iterations=500)
     assert max(residual.cpu().numpy()) < 1e-6
     np.testing.assert_allclose(x.cpu().numpy(),ref,atol=1e-5,rtol=1e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+def test_captured_mpc_replays_changed_inputs():
+    from rov_mjlab.controllers.cuda_mpc import CapturedMPC, quadratic_batch, solve_box_qp
+    cfg=load_config("configs/thibault_rov_provisional.yaml")
+    gpu=CapturedMPC(cfg,2,iterations=100,trim=True)
+    gen=torch.Generator(device="cuda").manual_seed(99)
+    for scale in (.01,.03):
+        initial=torch.randn((2,12),device="cuda",dtype=torch.float64,generator=gen)*scale
+        plan=torch.randn((2,10,3),device="cuda",dtype=torch.float64,generator=gen)*scale
+        targets=torch.randn((2,10,10),device="cuda",dtype=torch.float64,generator=gen)*scale
+        prev=torch.zeros((2,3),device="cuda",dtype=torch.float64)
+        trim=torch.zeros((2,10),device="cuda",dtype=torch.float64)
+        H,g,p=quadratic_batch(initial,plan,targets,cfg,prev,trim=trim)
+        correction,residual=solve_box_qp(H,g,p.reshape(2,-1),iterations=100)
+        expected=(p.reshape(2,-1)+correction).clamp(-1,1).reshape(2,10,3)
+        actual,got=gpu.step(initial,plan,targets,prev,trim)
+        torch.testing.assert_close(actual,expected,atol=1e-9,rtol=1e-9)
+        torch.testing.assert_close(got,residual,atol=1e-9,rtol=1e-9)
