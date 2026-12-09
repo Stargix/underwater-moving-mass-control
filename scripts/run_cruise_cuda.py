@@ -14,23 +14,25 @@ import torch
 import warp as wp
 
 from prepare_cruise_benchmark import init_cruise, vehicle
-from run_cruise_speed_study import CASES, METHODS, PathGeometry, TimedPath, schedule, START_SPEED
+from run_cruise_speed_study import CASES, METHODS, PathGeometry, PlanningFailure, TimedPath, project_trace, schedule, START_SPEED
 from rov_mjlab.controllers.cuda_mpc import CapturedMPC
 from rov_mjlab.sim.cuda_cruise_sensors import CruisePositionSensor
 from rov_mjlab.sim.mjlab_backend import MjWarpROV
 
 
-def run(case,method,seeds,output,iterations):
+def run(case,method,seeds,output,iterations, *, plant=None, smoothing=2., ordered=False):
     if output.exists():
         raise FileExistsError(f"Choose a fresh output directory: {output}")
-    if case not in CASES or method not in METHODS or not seeds or len(set(seeds)) != len(seeds):
+    if case not in (*CASES, "s_dive", "prescribed_helix") or method not in METHODS or not seeds or len(set(seeds)) != len(seeds):
         raise ValueError("Unknown case/method or duplicate/empty seeds")
     if iterations < 1:
         raise ValueError("iterations must be positive")
     begin=perf_counter()
     cfg=vehicle("nominal")
     geometry=PathGeometry(case)
-    s,constant,adaptive,trim=schedule(geometry,cfg)
+    s,constant,adaptive,trim=schedule(geometry,cfg,smoothing)
+    if method == "envelope_constant" and constant is None:
+        raise PlanningFailure("No constant speed under the planning margins")
     speeds=np.full_like(s,START_SPEED if method=="fixed" else constant)
     if method.startswith("adaptive"):
         speeds=adaptive
@@ -49,10 +51,11 @@ def run(case,method,seeds,output,iterations):
             trim_targets[tick]=ref.trim(future)
     target=torch.as_tensor(target,device="cuda",dtype=torch.float64)
     trim_targets=torch.as_tensor(trim_targets,device="cuda",dtype=torch.float64)
-    cpu,motor,rail=init_cruise(cfg,speed=float(speeds[0]))
+    plant = plant or cfg
+    cpu,motor,rail=init_cruise(plant,speed=float(speeds[0]))
     qpos0,qvel0=cpu.data.qpos.copy(),cpu.data.qvel.copy()
     batch=len(seeds)
-    sim=MjWarpROV(cfg,num_envs=batch)
+    sim=MjWarpROV(plant,num_envs=batch)
     sim.reset(qpos=qpos0,qvel=qvel0)
     controller=CapturedMPC(cfg,batch,iterations=iterations,trim=ref.trim_curve is not None)
     sensor=CruisePositionSensor(seeds,ticks+1)
@@ -67,6 +70,7 @@ def run(case,method,seeds,output,iterations):
     action_history=torch.empty((ticks,batch,3),device="cuda",dtype=torch.float32)
     residual_history=torch.zeros((ticks,batch),device="cuda",dtype=torch.float64)
     errors=torch.zeros(batch,device="cuda",dtype=torch.int32)
+    first_failure=torch.full((batch,),ticks+1,device="cuda",dtype=torch.int32)
     # Capture one physics step after warming kernels; restore the initial state.
     sim.step_torch(start.float())
     sim.reset(qpos=qpos0,qvel=qvel0)
@@ -82,8 +86,8 @@ def run(case,method,seeds,output,iterations):
     setup=perf_counter()-begin
     start_time=perf_counter()
     for tick in range(ticks):
-        qpos=state["qpos"].to(torch.float64)
-        qvel=state["qvel"].to(torch.float64)
+        qpos=state["qpos"].to(torch.float64).nan_to_num(nan=0.,posinf=0.,neginf=0.)
+        qvel=state["qvel"].to(torch.float64).nan_to_num(nan=0.,posinf=0.,neginf=0.)
         position,velocity,age,valid=sensor.update(qpos[:,:3])
         if valid:
             w,x,y,z=qpos[:,3],qpos[:,4],qpos[:,5],qpos[:,6]
@@ -110,35 +114,36 @@ def run(case,method,seeds,output,iterations):
         pos_history[tick+1].copy_(state["qpos"][:,:3])
         rail_history[tick+1].copy_(state["qpos"][:,sim.rail_qpos_id])
         ref_history[tick+1].copy_(state["rail_reference"])
+        first_failure=torch.where((errors==0)&(state["errors"]!=0),tick+1,first_failure)
         errors=torch.maximum(errors,state["errors"])
     torch.cuda.synchronize()
     elapsed=perf_counter()-start_time
-    pos,rails,railrefs,actions,residuals,errors=[x.cpu().numpy() for x in
-        (pos_history,rail_history,ref_history,action_history,residual_history,errors)]
-    if np.any(errors):
-        raise RuntimeError(f"GPU simulation errors: {errors}")
+    pos,rails,railrefs,actions,residuals,errors,first_failure=[x.cpu().numpy() for x in
+        (pos_history,rail_history,ref_history,action_history,residual_history,errors,first_failure)]
     output.mkdir(parents=True,exist_ok=False)
     rows=[]
     times=np.arange(ticks+1)/cfg.control_hz
     targets=np.asarray([ref.sample(t)[0] for t in times])
     for i,seed in enumerate(seeds):
-        projected=np.asarray([geometry.project(p) for p in pos[:,i]])
+        stop=int(first_failure[i])
+        projected=project_trace(geometry, pos[:stop,i], ordered=ordered)
         finish=np.flatnonzero((projected[:,0]>=.99*geometry.length)&(projected[:,1]<=.05)&(abs(projected[:,2])<=.04))
-        last=finish[0]+1 if finish.size else len(times)
+        last=finish[0]+1 if finish.size else stop
         score=projected[:last]
         d=output/f"{case}-{method}-{seed}"
         d.mkdir()
-        np.savez_compressed(d/"trace.npz",times_s=times,position_m=pos[:,i],target_m=targets,
-            projected=projected,rail_m=rails[:,i],rail_reference_m=railrefs[:,i],commands=actions[:,i],
+        np.savez_compressed(d/"trace.npz",times_s=times[:stop],position_m=pos[:stop,i],target_m=targets[:stop],
+            projected=projected,rail_m=rails[:stop,i],rail_reference_m=railrefs[:stop,i],commands=actions[:stop-1,i],
             planned_s_m=s,planned_speed_m_s=speeds,planned_trim_m=trim,planned_time_s=ref.ts,
-            solver_residual=residuals[:,i])
+            solver_residual=residuals[:stop-1,i])
         row=dict(case=case,method=method,seed=seed,
                  actual_finish_s=float(times[finish[0]]) if finish.size else None,
+                 simulation_error=int(errors[i]),
                  coverage=float(max(score[:,0])/geometry.length),
                  fraction_in_corridor=float(np.mean((score[:,1]<=.05)&(np.abs(score[:,2])<=.04))),
                  cross_rmse_cm=float(100*np.sqrt(np.mean(score[:,1]**2))),
                  vertical_rmse_cm=float(100*np.sqrt(np.mean(score[:,2]**2))),
-                 solver_residual_max=float(max(residuals[:,i])),
+                 solver_residual_max=float(np.max(residuals[:stop-1,i], initial=0.)),
                  planned_duration_s=float(ref.duration_s))
         (d/"metrics.json").write_text(json.dumps(row,indent=2)+"\n")
         rows.append(row)

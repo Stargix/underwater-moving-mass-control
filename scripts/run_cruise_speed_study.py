@@ -34,9 +34,16 @@ ACCEL_MAX = .055
 TRIM_WEIGHT = 40.
 _SCHEDULE_CACHE = {}
 
+def reference_archive(case):
+    if case == "prescribed_helix":
+        return Path("outputs/cruise-helix-v1/prescribed_helix.npz")
+    return SOURCE / f"{case}.npz"
+
+
 class PathGeometry:
     def __init__(self, case):
-        with np.load(SOURCE/f"{case}.npz") as data:
+        archive = reference_archive(case)
+        with np.load(archive) as data:
             p, v = data["position_m"], data["velocity_m_s"]
         ds = np.linalg.norm(np.diff(p[:,:2],axis=0),axis=1)
         s = np.r_[0., np.cumsum(ds)]
@@ -47,12 +54,18 @@ class PathGeometry:
         self.segments = np.diff(self.nodes[:,:2],axis=0)
         self.squares = np.sum(self.segments**2,axis=1)
 
-    def project(self, pos):
-        offset = pos[:2]-self.nodes[:-1,:2]
-        fraction = np.clip(np.sum(offset*self.segments,axis=1)/self.squares,0,1)
-        residual = offset-fraction[:,None]*self.segments
+    def project(self, pos, previous=None):
+        # Limit the search to a local window for the looping reserved paths.
+        start, end = 0, len(self.segments)
+        if previous is not None:
+            start = max(0, np.searchsorted(self.grid, previous - .15) - 1)
+            end = min(end, np.searchsorted(self.grid, previous + .08))
+        segments = self.segments[start:end]
+        offset = pos[:2]-self.nodes[start:end,:2]
+        fraction = np.clip(np.sum(offset*segments,axis=1)/self.squares[start:end],0,1)
+        residual = offset-fraction[:,None]*segments
         idx = np.argmin(np.sum(residual**2,axis=1))
-        progress = self.grid[idx]+fraction[idx]*(self.grid[idx+1]-self.grid[idx])
+        progress = self.grid[start+idx]+fraction[idx]*(self.grid[start+idx+1]-self.grid[start+idx])
         return progress, np.linalg.norm(residual[idx]), pos[2]-self.spline(progress)[2]
 
 def trim_solution(predictor, u, vz):
@@ -65,7 +78,22 @@ def trim_solution(predictor, u, vz):
         raise ValueError("No steady trim estimate")
     return fit.x[:2]
 
-def schedule(geometry, cfg):
+def project_trace(geometry, positions, *, ordered=False):
+    if not ordered:
+        return np.asarray([geometry.project(p) for p in positions])
+    progress, rows = 0., []
+    for position in positions:
+        row = geometry.project(position, progress)
+        progress = row[0]
+        rows.append(row)
+    return np.asarray(rows)
+
+
+class PlanningFailure(ValueError):
+    pass
+
+
+def schedule(geometry, cfg, smoothing=2.):
     s=np.linspace(0.,geometry.length,81)
     d=geometry.spline(s,1)
     dd=geometry.spline(s,2)
@@ -78,28 +106,60 @@ def schedule(geometry, cfg):
     slew=np.abs(np.diff(rail,axis=0))*SPEEDS/ds[:,None]
     constant_indices=np.flatnonzero(valid.all(axis=0)&(slew<=TRIM_RATE).all(axis=0))
     if not constant_indices.size:
-        raise ValueError("No constant speed under the planning margins")
-    const=int(constant_indices[-1])
+        const = None
+    else:
+        const = SPEEDS[int(constant_indices[-1])]
     # The dynamic program includes the fastest admissible constant as a feasible baseline.
+    if smoothing != 2.:
+        # Retain two consecutive speeds so the cost can penalize changes in acceleration.
+        speed_change = SPEEDS[None, :] - SPEEDS[:, None]
+        costs = np.where(valid[0], 0., np.inf)
+        _, n = rail.shape
+        parents = []
+        previous_accel = None
+        for i, distance in enumerate(ds):
+            dt = 2 * distance / (SPEEDS[:, None] + SPEEDS)
+            accel = speed_change / dt
+            feasible = (np.abs(accel) <= ACCEL_MAX) & (
+                np.abs(rail[i, :, None] - rail[i+1]) <= TRIM_RATE * dt
+            ) & valid[i+1]
+            edge_cost = np.where(feasible, dt + 2 * speed_change**2, np.inf)
+            if previous_accel is None:
+                costs = costs[:, None] + edge_cost
+            else:
+                change = accel[None, :, :] - previous_accel[:, :, None]
+                transitions = costs[:, :, None] + smoothing * change**2
+                parents.append(transitions.argmin(axis=0))
+                costs = transitions.min(axis=0) + edge_cost
+            previous_accel = accel
+        if not np.isfinite(costs.min()):
+            raise PlanningFailure("No adaptive schedule under the planning margins")
+        a,b = np.unravel_index(costs.argmin(), (n,n))
+        indices = [b,a]
+        for parent in reversed(parents):
+            a,b = parent[a,b],a
+            indices.append(a)
+        ids = np.asarray(indices[::-1])
+        return s,const,SPEEDS[ids],rail[np.arange(len(s)),ids]
     cost=np.where(valid[0],0.,np.inf)
     parents=[]
     for i, distance in enumerate(ds):
         dt=distance/((SPEEDS[:,None]+SPEEDS[None,:])/2)
         admissible=(np.abs(SPEEDS[:,None]-SPEEDS[None,:])<=ACCEL_MAX*dt)
         admissible&=(np.abs(rail[i,:,None]-rail[i+1,None,:])<=TRIM_RATE*dt)
-        transition=np.where(admissible,cost[:,None]+dt+2*(SPEEDS[:,None]-SPEEDS[None,:])**2,np.inf)
+        transition=np.where(admissible,cost[:,None]+dt+smoothing*(SPEEDS[:,None]-SPEEDS[None,:])**2,np.inf)
         parent=transition.argmin(axis=0)
         parents.append(parent)
         cost=np.where(valid[i+1],transition[parent,np.arange(len(SPEEDS))],np.inf)
     take=int(cost.argmin())
     if not np.isfinite(cost[take]):
-        raise ValueError("No adaptive schedule")
+        raise PlanningFailure("No adaptive schedule under the planning margins")
     indices=[take]
     for p in reversed(parents):
         take=int(p[take])
         indices.append(take)
     ids=np.array(indices[::-1])
-    return s,SPEEDS[const],SPEEDS[ids],rail[np.arange(len(s)),ids]
+    return s,const,SPEEDS[ids],rail[np.arange(len(s)),ids]
 
 class TimedPath:
     def __init__(self, geometry, s, speeds, rail=None):
@@ -140,18 +200,21 @@ class PreviewMPC(MPCController):
             g[2::3]+=TRIM_WEIGHT*(A.T@delta)
         return H,g
 
-def run(job):
+def run(job, *, plant=None, smoothing=2., ordered=False):
     case,method,seed,output=job
     cfg=vehicle("nominal")
     geometry=PathGeometry(case)
-    if case not in _SCHEDULE_CACHE:
-        _SCHEDULE_CACHE[case] = schedule(geometry, cfg)
-    s,constant,adaptive,trim = _SCHEDULE_CACHE[case]
+    key = (case, smoothing)
+    if key not in _SCHEDULE_CACHE:
+        _SCHEDULE_CACHE[key] = schedule(geometry, cfg, smoothing)
+    s,constant,adaptive,trim = _SCHEDULE_CACHE[key]
+    if method == "envelope_constant" and constant is None:
+        raise PlanningFailure("No constant speed under the planning margins")
     speeds=np.full_like(s,START_SPEED if method=="fixed" else constant)
     if method.startswith("adaptive"):
         speeds=adaptive
     ref=TimedPath(geometry,s,speeds,trim if method=="adaptive_speed_trim" else None)
-    sim,motor,rail=init_cruise(cfg,speed=float(speeds[0]))
+    sim,motor,rail=init_cruise(plant or cfg,speed=float(speeds[0]))
     controller=PreviewMPC(cfg,ref)
     start_cmd=Command(motor,motor,rail)
     pending=deque([start_cmd]*round(.06*cfg.control_hz))
@@ -179,7 +242,7 @@ def run(job):
         sim_wall+=perf_counter()-start
     times=np.asarray([r["time_s"] for r in states])
     truth=np.asarray([r["position_world_m"] for r in states])
-    projected=np.asarray([geometry.project(p) for p in truth])
+    projected=project_trace(geometry, truth, ordered=ordered)
     rail_actual=np.asarray([r["rail_position_m"] for r in states])
     rail_target=np.asarray([r["rail_reference_m"] for r in states])
     # Compute geometric errors through first valid finish; keep failures and overrun.
