@@ -278,3 +278,12 @@ def offline_calibrated_mpc(vehicle):
         vehicle, settings=MPCSettings(solver_budget_s=0.5, max_iterations=60),
         predictor=ReducedPredictor(vehicle, rail_lag_s=0.1751145493),
     )
+
+
+def offline_generic_rail_mpc(vehicle):
+    """Use the same offline MPC settings with a generic first-order rail model."""
+    return MPCController(
+        vehicle,
+        settings=MPCSettings(solver_budget_s=0.5, max_iterations=60),
+        predictor=ReducedPredictor(vehicle, rail_lag_s=0.25),
+    )
