@@ -194,12 +194,20 @@ class MPCController:
         return np.asarray(positions), np.asarray(velocities)
 
     def _solve_plan(self, initial, targets, deadline):
+        started = perf_counter()
         hessian, gradient = self._quadratic(initial, targets)
+        quadratic_s = perf_counter() - started
         if np.isfinite(hessian).all() and np.isfinite(gradient).all():
-            return self.solver.solve(
+            started = perf_counter()
+            result = self.solver.solve(
                 hessian, gradient, self.plan.ravel(), self.settings.max_iterations, deadline
             )
-        return SolveResult(np.zeros(self.plan.size), "invalid_prediction", 0)
+            solver_s = perf_counter() - started
+        else:
+            result = SolveResult(np.zeros(self.plan.size), "invalid_prediction", 0)
+            solver_s = 0.0
+        self._solve_timing = {"quadratic_s": quadratic_s, "solver_s": solver_s}
+        return result
 
     def __call__(self, observation, reference):
         deadline = perf_counter() + (self.settings.solver_budget_s or self.control_dt)
@@ -246,6 +254,7 @@ class MPCController:
         ))
         self.last_diagnostics = {
             "safe_hold": False,
+            **self._solve_timing,
             "solver_status": status,
             "solver_iterations": int(result.iterations),
             "solver_initial_cost": result.initial_cost,

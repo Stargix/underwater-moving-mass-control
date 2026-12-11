@@ -49,6 +49,7 @@ class TrialCfg:
     current_world_m_s: tuple[float, float, float] = (0.0, 0.0, 0.0)
     pulses: tuple[Pulse, ...] = ()
     rail_command_delay_s: float = 0.0
+    deadline_s: float | None = None
 
     def __post_init__(self):
         values = [
@@ -59,6 +60,8 @@ class TrialCfg:
             values.append(self.tracking_tolerance_m)
         if not np.isfinite(values).all() or min(values) < 0:
             raise ValueError("Trial timing and tracking tolerance must be finite and nonnegative")
+        if self.deadline_s is not None and (not np.isfinite(self.deadline_s) or self.deadline_s <= 0):
+            raise ValueError("Deadline must be finite and positive")
         if self.tracking_tolerance_m == 0:
             raise ValueError("Tracking tolerance must be positive when supplied")
 
@@ -223,7 +226,9 @@ def run_trial(
 
     Controllers receive measurements and the reference, not truth, actual motor
     forces, water current or the pulse schedule. Timing overruns are recorded;
-    wall-clock execution time does not change the simulated command delay.
+    By default wall time does not change the simulated delay. If deadline_s is set,
+    a late command is discarded and the last accepted command is enqueued. This
+    is a discrete-time deadline model, not a real-time scheduler.
     """
     count = _ticks(settings.duration_s, vehicle.control_hz, positive=True)
     delay = _ticks(
@@ -244,6 +249,7 @@ def run_trial(
         raise ValueError("Trial current must be a finite three-vector")
     sim = CpuROV(vehicle)
     sensors = Measurements(settings.sensors, vehicle.control_hz, settings.seed)
+    last_accepted = Command()
     pending = deque([Command()] * delay)
     pending_rail = deque([sim.rail_reference] * rail_delay)
     result = Trial(
@@ -274,7 +280,11 @@ def run_trial(
             or np.any(requested.wrench_body)
         ):
             raise ValueError("Controllers may command motors and carriage only")
-        pending.append(requested)
+        deadline_missed = settings.deadline_s is not None and elapsed > settings.deadline_s
+        submitted = last_accepted if deadline_missed else requested
+        if not deadline_missed:
+            last_accepted = requested
+        pending.append(submitted)
         applied = pending.popleft()
         if rail_delay:
             pending_rail.append(applied.rail_position)
@@ -295,6 +305,9 @@ def run_trial(
             result.controller_log.append(dict(diagnostics))
         action = {
             "time_s": sim.time,
+            "deadline_missed": deadline_missed,
+            "submitted_motors": motor_commands(submitted, vehicle),
+            "submitted_rail_m": submitted.rail_position,
             "requested_motors": motor_commands(requested, vehicle),
             "applied_motors": motor_commands(applied, vehicle),
             "requested_rail_m": requested.rail_position,
