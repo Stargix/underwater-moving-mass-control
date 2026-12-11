@@ -83,10 +83,12 @@ def evaluate(
             continue
         state_mask = (times >= begin) & (times <= end)
         action_mask = (action_times >= begin) & (action_times <= end)
-        phases[name]["rail_limit_fraction"] = float(np.mean(
-            (rail[state_mask] <= trial.vehicle.rail_range[0] + 1e-4)
-            | (rail[state_mask] >= trial.vehicle.rail_range[1] - 1e-4)
-        ))
+        phases[name]["rail_limit_fraction"] = float(
+            np.mean(
+                (rail[state_mask] <= trial.vehicle.rail_range[0] + 1e-4)
+                | (rail[state_mask] >= trial.vehicle.rail_range[1] - 1e-4)
+            )
+        )
         phases[name]["rail_peak_speed_m_s"] = float(np.max(np.abs(rail_speed[state_mask])))
         phases[name]["motor_saturation_fraction"] = (
             float(np.mean(np.abs(motors[action_mask]) >= 0.999)) if np.any(action_mask) else None
@@ -175,6 +177,38 @@ def evaluate(
         )
     return {
         "completed": bool(completed),
+        # The original tracking_success uses a maneuver-onward window. Keep it
+        # for reproducibility, and report the stricter full-episode definition separately.
+        "corridor_all_time": bool(
+            np.all(
+                (np.abs(cross) <= horizontal_tolerance_m)
+                & (np.abs(error[:, 2]) <= vertical_tolerance_m)
+            )
+        ),
+        "corridor_violation_fraction_all_time": float(
+            np.mean(
+                (np.abs(cross) > horizontal_tolerance_m)
+                | (np.abs(error[:, 2]) > vertical_tolerance_m)
+            )
+        ),
+        "confirmation_success": bool(
+            completed
+            and np.all(
+                (np.abs(cross) <= horizontal_tolerance_m)
+                & (np.abs(error[:, 2]) <= vertical_tolerance_m)
+            )
+            and bool(gates)
+            and all(gate["within_tolerance"] for gate in gates)
+        ),
+        "solver_timing_s": {
+            key: {
+                "count": len(values),
+                "p95": float(np.quantile(values, 0.95)) if values else None,
+                "max": float(max(values)) if values else None,
+            }
+            for key in ("solver_s", "quadratic_s")
+            for values in [[float(row[key]) for row in diagnostics if key in row]]
+        },
         "tracking_success": bool(
             completed and np.all(within[active]) and all(gate["within_tolerance"] for gate in gates)
         ),

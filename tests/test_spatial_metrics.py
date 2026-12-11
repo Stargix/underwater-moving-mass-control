@@ -73,3 +73,30 @@ def test_yaw_margin_uses_the_same_total_thrust():
         state["thrust_n"] = [5.0, 5.0]
     result = evaluate(trial)
     assert np.isclose(result["minimum_yaw_margin_nm"], 1.5054)
+
+
+def test_confirmation_corridor_checks_start_and_requires_completion():
+    nominal = evaluate(make_trial(), horizontal_tolerance_m=0.05, vertical_tolerance_m=0.04)
+    assert nominal["corridor_all_time"]
+    assert nominal["confirmation_success"]
+    initial_error = evaluate(
+        make_trial(error_at=0), horizontal_tolerance_m=0.05, vertical_tolerance_m=0.04
+    )
+    assert not initial_error["corridor_all_time"]
+    assert not initial_error["confirmation_success"]
+    assert initial_error["tracking_success"]  # Original maneuver-only result remains available.
+    incomplete = make_trial()
+    incomplete.status = "domain_exit"
+    assert not evaluate(incomplete)["confirmation_success"]
+
+
+def test_solver_time_summary_handles_safe_hold_and_unavailable_values():
+    trial = make_trial()
+    trial.controller_log = [
+        {"safe_hold": True},
+        {"solver_s": 0.002, "quadratic_s": 0.004},
+        {"solver_s": 0.004, "quadratic_s": 0.006},
+    ]
+    timing = evaluate(trial)["solver_timing_s"]
+    assert timing["solver_s"]["count"] == 2
+    assert timing["solver_s"]["max"] == 0.004
