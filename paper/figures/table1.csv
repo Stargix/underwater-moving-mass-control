@@ -1,0 +1,13 @@
+plant,case,method,n,mean_peak_cm,mean_rmse_cm,completed,corridor_pass,gates_passed,gates_total
+thibault_rov_provisional,combined,zero,10,4.594506209665967,1.6168319941204683,10,0,30,30
+thibault_rov_provisional,combined,calibrated,10,4.724469812480052,1.7307894315349661,10,0,30,30
+thibault_rov_provisional,combined,generic,10,4.812018537209552,1.8166701868904969,10,0,30,30
+thibault_rov_provisional,descent,zero,10,4.594506209665967,1.567725058319827,10,0,10,10
+thibault_rov_provisional,descent,calibrated,10,4.724469812480052,1.6709313959367886,10,0,10,10
+thibault_rov_provisional,descent,generic,10,4.812018537209552,1.7476680799110753,10,0,10,10
+charlie_sensitivity_servo_only,combined,zero,10,4.798331892874059,1.745868328759029,10,0,30,30
+charlie_sensitivity_servo_only,combined,calibrated,10,4.930651678974859,1.8884256926543361,10,0,30,30
+charlie_sensitivity_servo_only,combined,generic,10,5.017874704997136,1.9956330319985258,10,0,30,30
+charlie_sensitivity_servo_only,descent,zero,10,4.798331892874059,1.6919295837707196,10,0,10,10
+charlie_sensitivity_servo_only,descent,calibrated,10,4.930651678974859,1.822794894339865,10,0,10,10
+charlie_sensitivity_servo_only,descent,generic,10,5.017874704997136,1.9183246467604278,10,0,10,10
