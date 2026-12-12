@@ -164,6 +164,8 @@ def figure1():
             axis.set_major_locator(MaxNLocator(3))
         if case == "descent":
             ax.set_yticks([0])
+            ax.set_ylabel("")
+            ax.text2D(0.85, 0.16, "y (m)", transform=ax.transAxes, fontsize=7)
         ax.tick_params(labelsize=6, pad=0)
         ax.set_title(f"({chr(97 + index)}) {NAMES[case]}", fontsize=9)
         profile = fig.add_subplot(profile_grid[0, index])
@@ -176,10 +178,6 @@ def figure1():
         if index == 0:
             profile.set_ylabel("Depth change (m)", fontsize=6)
         profile.grid(alpha=0.2)
-    fig.suptitle(
-        "Vehicle concept and four time-indexed references\nDepth axis ×8; orange: 24, 40, 56 s; black: start and finish",
-        fontsize=10,
-    )
     fig.savefig(OUT / "fig1_vehicle_atlas.pdf")
     fig.savefig(OUT / "fig1_vehicle_atlas.png", dpi=180)
     plt.close(fig)
@@ -211,6 +209,32 @@ def figure2(choices):
         ax.axhline(0, color="black", lw=0.5)
         ax.set_xticks(range(4), ["Descent", "Combined", "Overlap", "Spiral"], rotation=20)
         ax.set_title(("Nominal", "Soft servo")[col])
+        if col == 0:
+            ax.legend(
+                handles=[
+                    Line2D(
+                        [],
+                        [],
+                        color="#D55E00",
+                        marker="o",
+                        linestyle="none",
+                        markersize=4,
+                        label="Calibrated − zero",
+                    ),
+                    Line2D(
+                        [],
+                        [],
+                        color="#009E73",
+                        marker="o",
+                        linestyle="none",
+                        markersize=4,
+                        label="Generic − zero",
+                    ),
+                ],
+                loc="upper left",
+                frameon=True,
+                fontsize=6,
+            )
         ax.set_ylabel("Other − zero peak (mm)")
         ax.grid(alpha=0.2)
     for col, case in enumerate(("overlap_left", "progressive_spiral")):
@@ -249,7 +273,7 @@ def figure2(choices):
 
 def figure3():
     rows = read_csv(INDEPENDENT / "paired_phases.csv")
-    fig = plt.figure(figsize=(7.16, 5.5), layout="constrained")
+    fig = plt.figure(figsize=(7.16, 5.9), layout="constrained")
     grid = fig.add_gridspec(3, 3, height_ratios=[1, 1, 0.75])
     axes = np.array([[fig.add_subplot(grid[i, j]) for j in range(3)] for i in range(2)])
     for ax in axes.flat:
@@ -291,7 +315,6 @@ def figure3():
     ax.set_ylabel("$\\hat{\\tau}$ (s)")
     ax.set_title("Adaptive diagnostic: soft servo, development seed 301", fontsize=8)
     ax.grid(alpha=0.2)
-    fig.suptitle("Peak vertical error difference by time window (black bars: mean)", fontsize=10)
     fig.savefig(OUT / "fig3_tuning_horizon.pdf")
     fig.savefig(OUT / "fig3_tuning_horizon.png", dpi=180)
     plt.close(fig)
