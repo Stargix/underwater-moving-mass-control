@@ -1,0 +1,11 @@
+{
+  "episodes": 240,
+  "completed": 240,
+  "corridor_pass": 4,
+  "gates_pass": 187,
+  "both_pass": 3,
+  "corridor_fail": 236,
+  "gate_fail": 53,
+  "both_fail": 52,
+  "gates_only_fail": 1
+}
