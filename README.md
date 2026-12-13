@@ -1,10 +1,16 @@
 # Underwater moving-mass control
 
-Simulation and experimental software for an underactuated underwater robot with
-two independent horizontal thrusters and a longitudinal moving mass. The project
-studies how to coordinate thrust and pitch during combined turns and depth changes.
-The research plan compares nonlinear model predictive control with an anticipatory
-cascade baseline, followed by selected pool experiments.
+Simulation and control software for an underwater vehicle with two fixed
+horizontal thrusters and a longitudinal moving mass. The paper studies how
+carriage lag prediction, controller tuning, and evaluation windows affect
+tracking in simulation. The vehicle has not been validated in water.
+
+## Paper and reproducibility
+
+The predictor study, follow-up scripts, and derived result tables are described
+in [PAPER_FOLLOWUP.md](PAPER_FOLLOWUP.md). These tables are not a complete
+archive of original traces. For CAD integration, start a separate branch and
+follow [docs/CAD_INTEGRATION.md](docs/CAD_INTEGRATION.md).
 
 ## Current status
 
