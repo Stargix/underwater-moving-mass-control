@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from functools import lru_cache
+from math import radians
 from pathlib import Path
 
 import trimesh
@@ -84,6 +85,16 @@ def assembly_parts(cfg):
                 (endpoint, 0, -0.026),
                 (225, 103, 48),
             )
+    if cfg.visual_mesh_path is not None:
+        cad_mesh = trimesh.load_mesh(cfg.visual_mesh_path)
+        cad_mesh.apply_scale(cfg.visual_mesh_scale)
+        cad_mesh.apply_transform(
+            trimesh.transformations.euler_matrix(
+                *(radians(angle) for angle in cfg.visual_mesh_rotation_deg), axes="sxyz"
+            )
+        )
+        cad_mesh.apply_translation(cfg.visual_mesh_offset)
+        parts.append(Part("cad_visual", cad_mesh, (142, 158, 168)))
     for i, thruster in enumerate(cfg.thrusters):
         if cfg.actuation_model == "piecewise_static":
             # U2 Mini envelope only; a CAD mesh is not present in the hardware repo.
