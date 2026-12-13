@@ -60,3 +60,10 @@ hydrodynamics:
 simulation:
   # Match Maneuver's default start depth; change both together for pool tests.
   initial_position_world_m: [0.0, 0.0, -3.0]
+geometry:
+  visual:
+    mesh: "meshes/charlie_model_simplified.stl"
+    scale: [0.001, 0.001, 0.001]  # Si le STL est en mm
+  collision:
+    mesh: "meshes/charlie_model_simplified.stl"
+    scale: [0.001, 0.001, 0.001]
