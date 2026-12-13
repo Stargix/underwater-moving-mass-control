@@ -63,7 +63,9 @@ simulation:
 geometry:
   visual:
     mesh: "meshes/charlie_model_simplified.stl"
-    scale: [0.001, 0.001, 0.001]  # Si le STL est en mm
-  collision:
-    mesh: "meshes/charlie_model_simplified.stl"
-    scale: [0.001, 0.001, 0.001]
+    scale: [0.001, 0.001, 0.001]  # STL file units are millimetres
+    # Transform from the STL's own frame into the ROV body frame.
+    # Offset recenters this mesh using its measured bounds. Edit these values
+    # to align the CAD origin and axes with the simulator's body frame.
+    offset_m: [-0.215, -0.170, -0.0825]
+    rotation_deg: [0.0, 0.0, 0.0]  # XYZ Euler angles, applied to the visual mesh

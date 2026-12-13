@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import mujoco
+from math import radians
+from xml.sax.saxutils import quoteattr
 
 from .frames import yaw_quaternion
 from .params import ROVCfg
 
-cadfilename = "configs/meshes/charlie_model_simplified.stl"
 
 def make_xml(cfg: ROVCfg) -> str:
     def vec(v):
@@ -34,13 +35,26 @@ def make_xml(cfg: ROVCfg) -> str:
         for i, t in enumerate(cfg.thrusters)
     )
 
+    mesh_asset = ""
+    visual_geom = ""
+    if cfg.visual_mesh_path is not None:
+        mesh_asset = f'''<mesh name="rov_mesh"
+              file={quoteattr(cfg.visual_mesh_path)}
+              scale="{vec(cfg.visual_mesh_scale)}"/>'''
+        visual_geom = f'''<geom name="hull_visual"
+                type="mesh"
+                mesh="rov_mesh"
+                pos="{vec(cfg.visual_mesh_offset)}"
+                euler="{vec(tuple(radians(v) for v in cfg.visual_mesh_rotation_deg))}"
+                contype="0"
+                conaffinity="0"
+                mass="0"/>'''
+
     return f'''<mujoco model="published_rov_reference">
       <compiler angle="radian" autolimits="true" inertiafromgeom="false"/>
 
       <asset>
-        <mesh name="rov_mesh"
-              file="{cadfilename}"
-              scale="0.001 0.001 0.001"/>
+        {mesh_asset}
       </asset>
 
       <option timestep="{cfg.timestep}"
@@ -57,12 +71,7 @@ def make_xml(cfg: ROVCfg) -> str:
                     mass="{cfg.base_mass}"
                     diaginertia="{vec(cfg.base_inertia)}"/>
 
-          <geom name="hull_visual"
-                type="mesh"
-                mesh="rov_mesh"
-                contype="0"
-                conaffinity="0"
-                mass="0"/>
+          {visual_geom}
 
           {sites}
           {rail}

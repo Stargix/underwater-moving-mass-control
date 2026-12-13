@@ -48,6 +48,10 @@ class ROVCfg:
     actuation_model: str = "benzon2022_t200"
     thrust_command_knots: tuple[float, ...] = ()
     thrust_force_knots: tuple[float, ...] = ()
+    visual_mesh_path: str | None = None
+    visual_mesh_scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    visual_mesh_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    visual_mesh_rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
     @property
     def base_mass(self) -> float:
@@ -91,10 +95,22 @@ def _tuple(values) -> tuple[float, float, float]:
 
 
 def load_config(path: str | Path) -> ROVCfg:
-    raw = resolved_config(path)
+    config_path = Path(path).resolve()
+    raw = resolved_config(config_path)
     r, h, s = raw["robot"], raw["hydrodynamics"], raw["simulation"]
     rail = r.get("moving_mass", {})
     actuation = raw["actuation"]
+    visual = raw.get("geometry", {}).get("visual", {})
+    visual_mesh = visual.get("mesh")
+    if visual_mesh is not None:
+        visual_mesh = (config_path.parent / visual_mesh).resolve()
+        if not visual_mesh.is_file():
+            raise FileNotFoundError(f"Visual mesh not found: {visual_mesh}")
+    visual_scale = _tuple(visual.get("scale", [1, 1, 1]))
+    visual_offset = _tuple(visual.get("offset_m", [0, 0, 0]))
+    visual_rotation_deg = _tuple(visual.get("rotation_deg", [0, 0, 0]))
+    if min(visual_scale) <= 0:
+        raise ValueError("Visual mesh scale must be positive")
     if h["model"] != "benzon2022_fossen":
         raise ValueError("Unsupported hydrodynamics model; legacy synthetic model has been retired")
     if actuation["model"] not in ("benzon2022_t200", "piecewise_static"):
@@ -151,6 +167,10 @@ def load_config(path: str | Path) -> ROVCfg:
         actuation_model=actuation["model"],
         thrust_command_knots=command_knots,
         thrust_force_knots=force_knots,
+        visual_mesh_path=visual_mesh.as_posix() if visual_mesh is not None else None,
+        visual_mesh_scale=visual_scale,
+        visual_mesh_offset=visual_offset,
+        visual_mesh_rotation_deg=visual_rotation_deg,
     )
     scalars = (
         cfg.mass,
