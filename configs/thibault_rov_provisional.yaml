@@ -51,9 +51,9 @@ actuation:
   force_knots_n: [-9.81, 0.0, 10.79]  # 14 V manual points, reverse/forward; linear between points is assumed
   response: instantaneous_unidentified
 thrusters:
-  - position_body_m: [-0.15, 0.13, 0.0]
+  - position_body_m: [0, 0.167, 0.0]
     direction_body: [1.0, 0.0, 0.0]
-  - position_body_m: [-0.15, -0.13, 0.0]
+  - position_body_m: [0, -0.167, 0.0]
     direction_body: [1.0, 0.0, 0.0]
 hydrodynamics:
   current_world_m_s: [0.0, 0.0, 0.0]
@@ -62,10 +62,11 @@ simulation:
   initial_position_world_m: [0.0, 0.0, -3.0]
 geometry:
   visual:
-    mesh: "meshes/charlie_model_simplified.stl"
+    mesh: "meshes/charlie_model_simplified_3.stl"
     scale: [0.001, 0.001, 0.001]  # STL file units are millimetres
     # Transform from the STL's own frame into the ROV body frame.
     # Offset recenters this mesh using its measured bounds. Edit these values
     # to align the CAD origin and axes with the simulator's body frame.
-    offset_m: [-0.20, -0.20, 0.1]
+    offset_m: [-0.167, -0.215, 0.0925]
     rotation_deg: [180.0, 0.0, 90.0]  # XYZ Euler angles, applied to the visual mesh
+    opacity: 0.5  # 0 = transparent, 1 = opaque; lets the moving mass show through

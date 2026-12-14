@@ -36,14 +36,17 @@ def make_xml(cfg: ROVCfg) -> str:
     )
 
     mesh_asset = ""
+    visual_material = ""
     visual_geom = ""
     if cfg.visual_mesh_path is not None:
         mesh_asset = f'''<mesh name="rov_mesh"
               file={quoteattr(cfg.visual_mesh_path)}
               scale="{vec(cfg.visual_mesh_scale)}"/>'''
+        visual_material = f'<material name="rov_visual_material" rgba="0.56 0.62 0.66 {cfg.visual_mesh_opacity:.17g}"/>'
         visual_geom = f'''<geom name="hull_visual"
                 type="mesh"
                 mesh="rov_mesh"
+                material="rov_visual_material"
                 pos="{vec(cfg.visual_mesh_offset)}"
                 euler="{vec(tuple(radians(v) for v in cfg.visual_mesh_rotation_deg))}"
                 contype="0"
@@ -55,6 +58,7 @@ def make_xml(cfg: ROVCfg) -> str:
 
       <asset>
         {mesh_asset}
+        {visual_material}
       </asset>
 
       <option timestep="{cfg.timestep}"

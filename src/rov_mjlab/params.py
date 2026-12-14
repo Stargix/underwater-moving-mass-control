@@ -52,6 +52,7 @@ class ROVCfg:
     visual_mesh_scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
     visual_mesh_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
     visual_mesh_rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    visual_mesh_opacity: float = 1.0
 
     @property
     def base_mass(self) -> float:
@@ -109,8 +110,11 @@ def load_config(path: str | Path) -> ROVCfg:
     visual_scale = _tuple(visual.get("scale", [1, 1, 1]))
     visual_offset = _tuple(visual.get("offset_m", [0, 0, 0]))
     visual_rotation_deg = _tuple(visual.get("rotation_deg", [0, 0, 0]))
+    visual_opacity = float(visual.get("opacity", 1.0))
     if min(visual_scale) <= 0:
         raise ValueError("Visual mesh scale must be positive")
+    if not np.isfinite(visual_opacity) or not 0 <= visual_opacity <= 1:
+        raise ValueError("Visual mesh opacity must be between 0 and 1")
     if h["model"] != "benzon2022_fossen":
         raise ValueError("Unsupported hydrodynamics model; legacy synthetic model has been retired")
     if actuation["model"] not in ("benzon2022_t200", "piecewise_static"):
@@ -171,6 +175,7 @@ def load_config(path: str | Path) -> ROVCfg:
         visual_mesh_scale=visual_scale,
         visual_mesh_offset=visual_offset,
         visual_mesh_rotation_deg=visual_rotation_deg,
+        visual_mesh_opacity=visual_opacity,
     )
     scalars = (
         cfg.mass,
