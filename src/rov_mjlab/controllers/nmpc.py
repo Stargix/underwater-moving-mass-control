@@ -56,10 +56,13 @@ class NonlinearMPCController(MPCController):
         return cost, gradient
 
     def _solve_plan(self, initial, targets, deadline):
+        setup_started = perf_counter()
         initial_plan = self.plan.ravel().copy()
         best = initial_plan.copy()
         best_cost = self.rollout_cost(initial, targets, best)
         initial_cost = best_cost
+        setup_s = perf_counter() - setup_started
+        solver_started = perf_counter()
 
         def objective(plan):
             nonlocal best, best_cost
@@ -80,6 +83,10 @@ class NonlinearMPCController(MPCController):
             iterations = result.nit
         except _TimeLimit:
             status, iterations = "time_limit", 0
+        self._solve_timing = {
+            "rollout_setup_s": setup_s,
+            "solver_s": perf_counter() - solver_started,
+        }
         return SolveResult(best - initial_plan, status, iterations, initial_cost, best_cost)
 
 

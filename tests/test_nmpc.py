@@ -5,6 +5,7 @@ import numpy as np
 from rov_mjlab.controllers.mpc import MPCController
 from rov_mjlab.controllers.nmpc import NonlinearMPCController
 from rov_mjlab.params import load_config
+from rov_mjlab.references import make_maneuver_benchmark
 
 
 def test_nonlinear_cost_matches_linearized_gradient():
@@ -55,3 +56,23 @@ def test_nonlinear_solver_reduces_actual_rollout_cost():
     after = controller.rollout_cost(initial, targets, controller.plan.ravel() + result.correction)
     assert after < before
     assert np.all(np.abs(controller.plan.ravel() + result.correction) <= 1)
+
+
+def test_nonlinear_controller_call_records_solver_timing():
+    cfg = load_config("configs/thibault_rov_provisional.yaml")
+    controller = NonlinearMPCController(cfg)
+    observation = {
+        "time_s": 0.0,
+        "position_world_m": np.asarray(cfg.initial_position),
+        "linear_velocity_world_m_s": np.zeros(3),
+        "quaternion_wxyz": np.array([1.0, 0.0, 0.0, 0.0]),
+        "angular_velocity_body_rad_s": np.zeros(3),
+        "rail_position_m": 0.0,
+        "position_age_s": 0.0,
+        "attitude_age_s": 0.0,
+        "encoder_age_s": 0.0,
+    }
+    controller(observation, make_maneuver_benchmark("helix", cfg.initial_position))
+    assert controller.last_diagnostics["safe_hold"] is False
+    assert controller.last_diagnostics["solver_s"] >= 0.0
+    assert controller.last_diagnostics["rollout_setup_s"] >= 0.0

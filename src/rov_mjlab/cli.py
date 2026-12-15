@@ -25,6 +25,22 @@ from .sim.cpu_backend import CpuROV
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "configs" / "bluerov2_reference.yaml"
+TRACK_CONTROLLERS = (
+    "cascade", "cascade_vertical_006", "cascade_vertical_008", "cascade_full_rail",
+    "cascade_full_rail_preview_15", "cascade_full_rail_preview_30", "mpc",
+    "slew_only_mpc", "calibrated_rail_mpc", "offline_slew_mpc",
+    "offline_calibrated_mpc", "offline_generic_rail_mpc", "nmpc",
+    "slew_only_nmpc", "calibrated_rail_nmpc", "offline_slew_nmpc",
+    "offline_calibrated_nmpc", "offline_adaptive_rail_mpc",
+    "offline_frozen_rail_mpc", "zero_h8", "generic_h8", "calibrated_h8",
+    "zero_h12", "generic_h12", "calibrated_h12", "calibrated_shared_weights",
+    "calibrated_vertical_x2", "calibrated_rail_effort_half",
+    "calibrated_vertical_x2_rail_effort_half",
+    *(f"{predictor}__{case}__h{horizon}"
+      for predictor in ("zero", "calibrated")
+      for case in ("shared", "vertical_x2", "rail_half", "both")
+      for horizon in (10, 12)),
+)
 
 
 def _config(path: str | None):
@@ -211,6 +227,50 @@ def preflight(args: argparse.Namespace) -> int:
     return 0
 
 
+def _make_track_controller(name: str, vehicle):
+    """Create one registered controller or controller-study variant."""
+    from .controllers import adaptive_rail, cascade, independent_tuning
+    from .controllers import mpc, nmpc, rail_horizon_sensitivity, weight_sensitivity
+
+    factories = {
+        "cascade": cascade.CascadeController,
+        "cascade_vertical_006": cascade.cascade_vertical_006,
+        "cascade_vertical_008": cascade.cascade_vertical_008,
+        "cascade_full_rail": cascade.cascade_full_rail,
+        "cascade_full_rail_preview_15": cascade.cascade_full_rail_preview_15,
+        "cascade_full_rail_preview_30": cascade.cascade_full_rail_preview_30,
+        "mpc": mpc.MPCController,
+        "slew_only_mpc": mpc.slew_only_mpc,
+        "calibrated_rail_mpc": mpc.calibrated_rail_mpc,
+        "offline_slew_mpc": mpc.offline_slew_mpc,
+        "offline_calibrated_mpc": mpc.offline_calibrated_mpc,
+        "offline_generic_rail_mpc": mpc.offline_generic_rail_mpc,
+        "nmpc": nmpc.NonlinearMPCController,
+        "slew_only_nmpc": nmpc.slew_only_nmpc,
+        "calibrated_rail_nmpc": nmpc.calibrated_rail_nmpc,
+        "offline_slew_nmpc": nmpc.offline_slew_nmpc,
+        "offline_calibrated_nmpc": nmpc.offline_calibrated_nmpc,
+        "offline_adaptive_rail_mpc": adaptive_rail.offline_adaptive_rail_mpc,
+        "offline_frozen_rail_mpc": adaptive_rail.offline_frozen_rail_mpc,
+        "zero_h8": rail_horizon_sensitivity.zero_h8,
+        "generic_h8": rail_horizon_sensitivity.generic_h8,
+        "calibrated_h8": rail_horizon_sensitivity.calibrated_h8,
+        "zero_h12": rail_horizon_sensitivity.zero_h12,
+        "generic_h12": rail_horizon_sensitivity.generic_h12,
+        "calibrated_h12": rail_horizon_sensitivity.calibrated_h12,
+        "calibrated_shared_weights": weight_sensitivity.calibrated_shared_weights,
+        "calibrated_vertical_x2": weight_sensitivity.calibrated_vertical_x2,
+        "calibrated_rail_effort_half": weight_sensitivity.calibrated_rail_effort_half,
+        "calibrated_vertical_x2_rail_effort_half":
+            weight_sensitivity.calibrated_vertical_x2_rail_effort_half,
+    }
+    if name not in factories and "__" in name:
+        factories[name] = getattr(independent_tuning, name)
+    if name not in factories:
+        raise ValueError(f"Unknown tracking controller {name!r}")
+    return factories[name](vehicle)
+
+
 def replay(args: argparse.Namespace) -> int:
     """Play a saved tracking trial or scripted demo from its output directory."""
     from .replay import load_recording
@@ -230,18 +290,10 @@ def track(args: argparse.Namespace) -> int:
     duration = args.duration
     if duration is None:
         duration = grid_aligned_duration(reference.duration_s, cfg.control_hz)
-    if args.controller == "cascade":
-        from .controllers import CascadeController
-
-        controller = CascadeController(cfg)
-        controller_name = "cascade_maneuver_benchmark_v5"
-    elif args.controller == "mpc":
-        from .controllers.mpc import MPCController
-
-        controller = MPCController(cfg)
-        controller_name = "mpc_scipy_default"
-    else:  # argparse constrains this; keep the branch safe for direct callers.
-        raise ValueError(f"Unknown controller {args.controller!r}")
+    controller = _make_track_controller(args.controller, cfg)
+    controller_name = (
+        "cascade_maneuver_benchmark_v5" if args.controller == "cascade" else args.controller
+    )
     trial = run_trial(
         cfg,
         TrialCfg(
@@ -341,8 +393,10 @@ def main() -> int:
     p.add_argument("--config")
     p.add_argument("--case", choices=MANEUVER_BENCHMARK_CASES, default="depth-only")
     p.add_argument(
-        "--controller", choices=("cascade", "mpc"), default="cascade",
-        help="Tracking controller (default: cascade)",
+        "--controller",
+        choices=TRACK_CONTROLLERS,
+        default="cascade",
+        help="Controller factory/variant to use (default: cascade)",
     )
     p.add_argument("--speed", type=float, metavar="M/S", help="Retime the same spatial trajectory")
     p.add_argument("--duration", type=float)

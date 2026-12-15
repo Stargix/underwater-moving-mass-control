@@ -68,10 +68,23 @@ choose a case explicitly to test a turn or overlap:
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case turn-only
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller mpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller slew_only_mpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller calibrated_rail_mpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller offline_slew_nmpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller offline_adaptive_rail_mpc --viewer
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case combined-partial
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-reversal
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case combined-reversal --seed 8 --position-noise 0.005 --position-delay 0.08 --command-delay 0.04
 ```
+
+`--controller` accepts all registered controller factories in
+`src/rov_mjlab/controllers`: cascade gain variants, MPC and NMPC rail-predictor
+variants, adaptive/frozen rail MPC, and the horizon and weight sensitivity
+factories. The rail-lag choices include zero lag (`slew_only_mpc`), a calibrated
+0.175-second predictor (`calibrated_rail_mpc`), and the generic 0.25-second
+predictor (`mpc`). Factories named `offline_*` use offline-study solver budgets
+and may run slower than real time. See `uv run rov-sim track --help` for the
+available factory names.
 
 Replay a saved tracking trial or scripted demo from its output directory:
 
