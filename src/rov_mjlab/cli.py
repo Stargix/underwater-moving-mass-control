@@ -211,8 +211,18 @@ def preflight(args: argparse.Namespace) -> int:
     return 0
 
 
+def replay(args: argparse.Namespace) -> int:
+    """Play a saved tracking trial or scripted demo from its output directory."""
+    from .replay import load_recording
+    from .viewer import run_trial_viewer
+
+    trial = load_recording(args.recording)
+    run_trial_viewer(trial, realtime=not args.fast, port=args.port)
+    return 0
+
+
 def track(args: argparse.Namespace) -> int:
-    """Run a deterministic maneuver-benchmark case with the cascade baseline."""
+    """Run a deterministic maneuver-benchmark case with a selected controller."""
     _cfg_path, cfg = _config(args.config)
     reference = make_maneuver_benchmark(args.case, tuple(cfg.initial_position))
     if args.speed is not None:
@@ -220,9 +230,18 @@ def track(args: argparse.Namespace) -> int:
     duration = args.duration
     if duration is None:
         duration = grid_aligned_duration(reference.duration_s, cfg.control_hz)
-    from .controllers import CascadeController
+    if args.controller == "cascade":
+        from .controllers import CascadeController
 
-    controller = CascadeController(cfg)
+        controller = CascadeController(cfg)
+        controller_name = "cascade_maneuver_benchmark_v5"
+    elif args.controller == "mpc":
+        from .controllers.mpc import MPCController
+
+        controller = MPCController(cfg)
+        controller_name = "mpc_scipy_default"
+    else:  # argparse constrains this; keep the branch safe for direct callers.
+        raise ValueError(f"Unknown controller {args.controller!r}")
     trial = run_trial(
         cfg,
         TrialCfg(
@@ -240,13 +259,13 @@ def track(args: argparse.Namespace) -> int:
         ),
         reference,
         controller,
-        controller_name="cascade_maneuver_benchmark_v5",
+        controller_name=controller_name,
     )
     output = (
         Path(args.output).resolve()
         if args.output
         else ROOT / "outputs" / "trials" /
-        datetime.now(UTC).strftime(f"cascade_{args.case}_%Y%m%dT%H%M%S_%fZ")
+        datetime.now(UTC).strftime(f"{args.controller}_{args.case}_%Y%m%dT%H%M%S_%fZ")
     )
     save_trial(trial, output)
     print(json.dumps({"output": str(output), **trial.metrics()}, indent=2))
@@ -321,6 +340,10 @@ def main() -> int:
     )
     p.add_argument("--config")
     p.add_argument("--case", choices=MANEUVER_BENCHMARK_CASES, default="depth-only")
+    p.add_argument(
+        "--controller", choices=("cascade", "mpc"), default="cascade",
+        help="Tracking controller (default: cascade)",
+    )
     p.add_argument("--speed", type=float, metavar="M/S", help="Retime the same spatial trajectory")
     p.add_argument("--duration", type=float)
     p.add_argument("--seed", type=int, default=7)
@@ -336,6 +359,11 @@ def main() -> int:
     p.add_argument("--fast", action="store_true", help="Play back at 100 frames per second")
     p.add_argument("--port", type=int, default=8080)
     p.set_defaults(func=track)
+    p = sub.add_parser("replay", help="Replay a saved trial or demo output directory")
+    p.add_argument("recording", help="Path to a saved output directory")
+    p.add_argument("--fast", action="store_true", help="Play back at 100 frames per second")
+    p.add_argument("--port", type=int, default=8080)
+    p.set_defaults(func=replay)
     p = sub.add_parser("demo", help="Run a scripted, force-driven scenario")
     p.add_argument("--scenario", choices=SCENARIOS, default="forward-turn")
     p.add_argument("--backend", choices=("cpu", "gpu"), default="cpu")

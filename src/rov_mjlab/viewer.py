@@ -311,7 +311,7 @@ def run_trial_viewer(trial, *, realtime=True, port=8080):
         "/world/trail", points=np.zeros((1, 2, 3)), colors=(42, 172, 207), thickness=0.004
     )
     server.gui.add_markdown(
-        f"**Recorded cascade trial**\n\n"
+        f"**Recorded {getattr(trial, 'controller', 'trial')}**\n\n"
         f"{cfg.provenance.get('vehicle', 'Two thrusters + moving mass')} · MuJoCo playback\n\n"
         "Amber: timed reference · Cyan: simulated path · Arrows: recorded motor forces"
     )

@@ -67,10 +67,21 @@ choose a case explicitly to test a turn or overlap:
 ```bash
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case turn-only
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller mpc --viewer
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case combined-partial
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-reversal
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case combined-reversal --seed 8 --position-noise 0.005 --position-delay 0.08 --command-delay 0.04
 ```
+
+Replay a saved tracking trial or scripted demo from its output directory:
+
+```bash
+uv run rov-sim replay outputs/trials/<trial-directory>
+uv run rov-sim replay outputs/<demo-directory>
+```
+
+Use `--fast` for playback at 100 frames per second, or `--port 8081` if port
+8080 is already in use. The viewer includes playback controls and a frame slider.
 
 To run all cases with the same seed set and save per-trial logs plus a summary
 CSV, use `scripts/run_cascade_screen.py`. Supply nonzero sensor noise when seeds

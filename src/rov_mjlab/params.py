@@ -95,7 +95,7 @@ def _tuple(values) -> tuple[float, float, float]:
     return tuple(float(v) for v in values)
 
 
-def load_config(path: str | Path) -> ROVCfg:
+def load_config(path: str | Path, *, visual_mesh_base: str | Path | None = None) -> ROVCfg:
     config_path = Path(path).resolve()
     raw = resolved_config(config_path)
     r, h, s = raw["robot"], raw["hydrodynamics"], raw["simulation"]
@@ -104,7 +104,8 @@ def load_config(path: str | Path) -> ROVCfg:
     visual = raw.get("geometry", {}).get("visual", {})
     visual_mesh = visual.get("mesh")
     if visual_mesh is not None:
-        visual_mesh = (config_path.parent / visual_mesh).resolve()
+        mesh_base = Path(visual_mesh_base).resolve() if visual_mesh_base else config_path.parent
+        visual_mesh = (mesh_base / visual_mesh).resolve()
         if not visual_mesh.is_file():
             raise FileNotFoundError(f"Visual mesh not found: {visual_mesh}")
     visual_scale = _tuple(visual.get("scale", [1, 1, 1]))
