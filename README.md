@@ -12,7 +12,11 @@ in [PAPER_FOLLOWUP.md](PAPER_FOLLOWUP.md). These tables are not a complete
 archive of original traces. For CAD integration, start a separate branch and
 follow [docs/CAD_INTEGRATION.md](docs/CAD_INTEGRATION.md).
 
-This branch of the project will also implement reinforcement learning methods to control the robot.
+The manuscript refers to revision `4c985ab`. The main comparison covers four
+reference trajectories, three carriage predictors, two simulated servo settings,
+and ten noise seeds per condition. Audited summary tables are in `paper_data/`.
+The release does not contain all raw traces needed to regenerate every figure,
+and full paper campaigns have not been rerun from this checkout.
 
 ## Current status
 
@@ -40,8 +44,7 @@ From the repository root, install the project and development dependencies:
 uv sync --extra dev --locked
 ```
 
-The development environment used for this project is Ubuntu in WSL. On the
-existing installation, `.tools/bin/uv` can be used in place of `uv`. The
+The development environment used for this project is Ubuntu in WSL. The
 GPU backend requires a compatible CUDA environment and currently supports the
 published T200 reference profile. The team's U2 profile uses the CPU backend.
 
@@ -108,7 +111,7 @@ Paired runs use the same conditions and save their differences in `paired.csv`.
 The candidate controller must already be implemented; the runner does not
 provide NMPC. See the benchmark documentation for the experiment contract.
 
-Implemented cases cover isolated and combined turn/depth transitions, a descending helix with matched circle and straight-descent controls, and S-turn controls with aligned or offset depth reversals.
+Implemented cases cover isolated and combined turn/depth transitions, a descending helix with matched circle and straight-descent controls, and S-turn controls with aligned or offset depth reversals. Combined cases include
 `combined-separated`, `combined-partial`, `combined-overlap`, and
 `combined-reversal`. The `--position-noise`, `--attitude-noise`,
 `--encoder-noise`, `--position-delay`, and `--command-delay` options allow
@@ -154,3 +157,7 @@ experiments. The planned measurements are listed in
 
 Third-party licenses and asset attribution are documented in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Reinforcement learning environment
+
+In progress...
