@@ -1,6 +1,6 @@
 from stable_baselines3 import PPO
 import numpy as np
-from rov_gym_env.rov_gym_env import ROVTrajectoryEnv, view_policy
+from rov_gym_env import ROVTrajectoryEnv, view_policy
 
 trajectory = np.array([[0.0, 0.5, 0.0, 0.0], 
                     [1.0, 1.0, 0.5, 0.0], 
