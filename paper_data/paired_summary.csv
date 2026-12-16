@@ -1,0 +1,17 @@
+case,plant,comparison,n,median_mm,q25_mm,q75_mm,zero_lower
+descent,configs/charlie_sensitivity_servo_only.yaml,shared_calibrated_minus_zero,10,3.0412498062548643,2.929607268311596,3.099667809478013,10
+descent,configs/charlie_sensitivity_servo_only.yaml,shared_generic_minus_zero,10,5.229847750375827,5.069164411348193,5.300223014471861,10
+descent,configs/thibault_rov_provisional.yaml,shared_calibrated_minus_zero,10,2.1268140644472577,2.0500272591443824,2.167132702736718,10
+descent,configs/thibault_rov_provisional.yaml,shared_generic_minus_zero,10,3.712036707159694,3.6537707707118283,3.808309433599555,10
+combined,configs/charlie_sensitivity_servo_only.yaml,shared_calibrated_minus_zero,10,3.0412498062548643,2.929607268311596,3.099667809478013,10
+combined,configs/charlie_sensitivity_servo_only.yaml,shared_generic_minus_zero,10,5.229847750375827,5.069164411348193,5.300223014471861,10
+combined,configs/thibault_rov_provisional.yaml,shared_calibrated_minus_zero,10,2.1268140644472577,2.0500272591443824,2.167132702736718,10
+combined,configs/thibault_rov_provisional.yaml,shared_generic_minus_zero,10,3.712036707159694,3.6537707707118283,3.808309433599555,10
+overlap_left,configs/charlie_sensitivity_servo_only.yaml,shared_calibrated_minus_zero,10,2.8947117768258757,2.7920328679736928,2.9694855486434024,10
+overlap_left,configs/charlie_sensitivity_servo_only.yaml,shared_generic_minus_zero,10,4.977498665424518,4.8418963165470785,5.07676169893756,10
+overlap_left,configs/thibault_rov_provisional.yaml,shared_calibrated_minus_zero,10,2.016658328036769,1.937101351520809,2.0642668286589005,10
+overlap_left,configs/thibault_rov_provisional.yaml,shared_generic_minus_zero,10,3.516856663317247,3.469857558724865,3.634908701334094,10
+progressive_spiral,configs/charlie_sensitivity_servo_only.yaml,shared_calibrated_minus_zero,10,3.0664881142774547,2.3379839762295296,3.326968438968625,10
+progressive_spiral,configs/charlie_sensitivity_servo_only.yaml,shared_generic_minus_zero,10,4.465517466608171,3.485225123149638,5.018786479385251,10
+progressive_spiral,configs/thibault_rov_provisional.yaml,shared_calibrated_minus_zero,10,2.8593685519597845,2.368647783605682,3.08638387167115,10
+progressive_spiral,configs/thibault_rov_provisional.yaml,shared_generic_minus_zero,10,4.3124795952496076,3.7194882480219293,4.715236157238567,10

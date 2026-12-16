@@ -48,6 +48,11 @@ class ROVCfg:
     actuation_model: str = "benzon2022_t200"
     thrust_command_knots: tuple[float, ...] = ()
     thrust_force_knots: tuple[float, ...] = ()
+    visual_mesh_path: str | None = None
+    visual_mesh_scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    visual_mesh_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    visual_mesh_rotation_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    visual_mesh_opacity: float = 1.0
 
     @property
     def base_mass(self) -> float:
@@ -90,11 +95,27 @@ def _tuple(values) -> tuple[float, float, float]:
     return tuple(float(v) for v in values)
 
 
-def load_config(path: str | Path) -> ROVCfg:
-    raw = resolved_config(path)
+def load_config(path: str | Path, *, visual_mesh_base: str | Path | None = None) -> ROVCfg:
+    config_path = Path(path).resolve()
+    raw = resolved_config(config_path)
     r, h, s = raw["robot"], raw["hydrodynamics"], raw["simulation"]
     rail = r.get("moving_mass", {})
     actuation = raw["actuation"]
+    visual = raw.get("geometry", {}).get("visual", {})
+    visual_mesh = visual.get("mesh")
+    if visual_mesh is not None:
+        mesh_base = Path(visual_mesh_base).resolve() if visual_mesh_base else config_path.parent
+        visual_mesh = (mesh_base / visual_mesh).resolve()
+        if not visual_mesh.is_file():
+            raise FileNotFoundError(f"Visual mesh not found: {visual_mesh}")
+    visual_scale = _tuple(visual.get("scale", [1, 1, 1]))
+    visual_offset = _tuple(visual.get("offset_m", [0, 0, 0]))
+    visual_rotation_deg = _tuple(visual.get("rotation_deg", [0, 0, 0]))
+    visual_opacity = float(visual.get("opacity", 1.0))
+    if min(visual_scale) <= 0:
+        raise ValueError("Visual mesh scale must be positive")
+    if not np.isfinite(visual_opacity) or not 0 <= visual_opacity <= 1:
+        raise ValueError("Visual mesh opacity must be between 0 and 1")
     if h["model"] != "benzon2022_fossen":
         raise ValueError("Unsupported hydrodynamics model; legacy synthetic model has been retired")
     if actuation["model"] not in ("benzon2022_t200", "piecewise_static"):
@@ -151,6 +172,11 @@ def load_config(path: str | Path) -> ROVCfg:
         actuation_model=actuation["model"],
         thrust_command_knots=command_knots,
         thrust_force_knots=force_knots,
+        visual_mesh_path=visual_mesh.as_posix() if visual_mesh is not None else None,
+        visual_mesh_scale=visual_scale,
+        visual_mesh_offset=visual_offset,
+        visual_mesh_rotation_deg=visual_rotation_deg,
+        visual_mesh_opacity=visual_opacity,
     )
     scalars = (
         cfg.mass,

@@ -1,25 +1,35 @@
 # Underwater moving-mass control
 
-Simulation and experimental software for an underactuated underwater robot with
-two independent horizontal thrusters and a longitudinal moving mass. The project
-studies how to coordinate thrust and pitch during combined turns and depth changes.
-The research plan compares nonlinear model predictive control with an anticipatory
-cascade baseline, followed by selected pool experiments.
+Simulation and control software for an underwater vehicle with two fixed
+horizontal thrusters and a longitudinal moving mass. The paper studies how
+carriage lag prediction, controller tuning, and evaluation windows affect
+tracking in simulation. The vehicle has not been validated in water.
+
+## Paper and reproducibility
+
+The predictor study, follow-up scripts, and derived result tables are described
+in [PAPER_FOLLOWUP.md](PAPER_FOLLOWUP.md). These tables are not a complete
+archive of original traces. For CAD integration, start a separate branch and
+follow [docs/CAD_INTEGRATION.md](docs/CAD_INTEGRATION.md).
 
 This branch of the project will also implement reinforcement learning methods to control the robot.
 
 ## Current status
 
 The MuJoCo CPU simulator includes an articulated moving mass, marine loads,
-thrusters, disturbances, observation proxies and trial logging. The team's ROV
-profile is provisional. Its hydrodynamic coefficients and actuator responses
-require identification on the assembled vehicle. Controllers and physical
-validation remain to be developed.
+thrusters, disturbances, observation proxies and trial logging. A causal
+cascade baseline now has deterministic depth-only, depth-reversal, turn-only,
+and combined turn/depth benchmark cases with a reference-rate overlap sweep. Its
+course-rate feedforward and turn gains are pilot-tuned, not hardware-validated.
+The team's ROV profile is provisional. Its hydrodynamic
+coefficients, rail response, and thruster response require identification on
+the assembled vehicle. Physical validation remains to be done.
 
 The model, sources, assumptions and numerical checks are described in
 [docs/RESEARCH_BASE.md](docs/RESEARCH_BASE.md),
 [docs/THIBAULT_ROV_PROFILE.md](docs/THIBAULT_ROV_PROFILE.md) and
-[docs/VALIDATION.md](docs/VALIDATION.md).
+[docs/VALIDATION.md](docs/VALIDATION.md). The benchmark rationale and fixed
+trajectory definitions are in [docs/MANEUVER_BENCHMARK.md](docs/MANEUVER_BENCHMARK.md).
 
 ## Setup
 
@@ -52,6 +62,73 @@ uv run rov-sim demo --config configs/thibault_rov_provisional.yaml --backend cpu
 Open `http://127.0.0.1:8080`. The demonstration runs for 24 seconds and saves
 its trajectory under `outputs/`. For the combined pitch and thrust demonstration,
 replace `rail-characterization` with `pitch-dive`.
+
+Run the deterministic cascade benchmark. The default isolates depth change;
+choose a case explicitly to test a turn or overlap:
+
+```bash
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case turn-only
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller mpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller slew_only_mpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller calibrated_rail_mpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller offline_slew_nmpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case helix --controller offline_adaptive_rail_mpc --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case combined-partial
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-reversal
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case combined-reversal --seed 8 --position-noise 0.005 --position-delay 0.08 --command-delay 0.04
+```
+
+`--controller` accepts all registered controller factories in
+`src/rov_mjlab/controllers`: cascade gain variants, MPC and NMPC rail-predictor
+variants, adaptive/frozen rail MPC, and the horizon and weight sensitivity
+factories. The rail-lag choices include zero lag (`slew_only_mpc`), a calibrated
+0.175-second predictor (`calibrated_rail_mpc`), and the generic 0.25-second
+predictor (`mpc`). Factories named `offline_*` use offline-study solver budgets
+and may run slower than real time. See `uv run rov-sim track --help` for the
+available factory names.
+
+Replay a saved tracking trial or scripted demo from its output directory:
+
+```bash
+uv run rov-sim replay outputs/trials/<trial-directory>
+uv run rov-sim replay outputs/<demo-directory>
+```
+
+Use `--fast` for playback at 100 frames per second, or `--port 8081` if port
+8080 is already in use. The viewer includes playback controls and a frame slider.
+
+To run all cases with the same seed set and save per-trial logs plus a summary
+CSV, use `scripts/run_cascade_screen.py`. Supply nonzero sensor noise when seeds
+should represent different measurement trials.
+The runner also accepts a second controller factory through
+`--controller-factory module:callable`, a different `--plant-config`, a uniform
+`--current X Y Z`, and repeatable `--pulse START DURATION FX FY FZ` options.
+Paired runs use the same conditions and save their differences in `paired.csv`.
+The candidate controller must already be implemented; the runner does not
+provide NMPC. See the benchmark documentation for the experiment contract.
+
+Implemented cases cover isolated and combined turn/depth transitions, a descending helix with matched circle and straight-descent controls, and S-turn controls with aligned or offset depth reversals.
+`combined-separated`, `combined-partial`, `combined-overlap`, and
+`combined-reversal`. The `--position-noise`, `--attitude-noise`,
+`--encoder-noise`, `--position-delay`, and `--command-delay` options allow
+repeatable sensor and command conditions; defaults are ideal measurements and
+zero delay. The combined
+cases keep the same turn and depth profiles but shift their timing; results
+include a normalized reference-rate overlap index. Each run creates a new
+directory under `outputs/trials/` and records the exact case parameters. The numeric
+profiles are repeatable simulation design points, not measured actuator
+limits. See [docs/MANEUVER_BENCHMARK.md](docs/MANEUVER_BENCHMARK.md) before
+interpreting tracking errors; this is not hardware validation.
+
+To watch the recorded 3D trial in the browser, add `--viewer`:
+
+```bash
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --viewer
+```
+
+Playback starts at `http://127.0.0.1:8080`; add `--fast` to play at 100 frames
+per second instead of real time.
 
 ## Verification
 

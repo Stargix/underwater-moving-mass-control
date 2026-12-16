@@ -81,7 +81,8 @@ the custom hull or establish a research result for the illustrative feedback con
 `configs/thibault_rov_provisional.yaml` and the CPU's static U2 force-map option
 were added after the recorded validation runs above. No new tests or hardware
 validation are claimed for this profile. The published numerical oracle only
-covers `bluerov2_reference.yaml`; Warp explicitly rejects the U2 actuator map.
+covers `bluerov2_reference.yaml`. Subsequent GPU tests also compare the U2
+profile against CPU, including batched distinct commands and rail motion.
 - After correcting the rail controller to PD plus joint-only gravity feedforward, the four affected checks were repeated: moving-mass position/recentering, both CPU/GPU profiles, and independent batched actions. **4 passed** (64.61 s). The unchanged reference numerical results above remain applicable.
 
 The GPU CLI report is retained in `outputs/validation_gpu.json`. The old throughput figures referred to the retired simplified dynamics and should not be quoted for this model.

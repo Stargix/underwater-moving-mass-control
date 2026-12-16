@@ -33,4 +33,4 @@ Open `http://127.0.0.1:8080` in the Windows browser. Ctrl+C in the WSL terminal 
 .tools/bin/uv run rov-sim demo --config configs/generic_rov.yaml --scenario pitch-dive --duration 8
 ```
 
-Runs write a resolved config, CSV, JSON summary and plot under `outputs/` before opening the viewer. Playback begins when a browser connects; use Play/Restart to control it. Ctrl+C stops the server. The default vehicle is the published BlueROV2 reference. `generic_rov.yaml` is the older two-motor design variant; use `thibault_rov_provisional.yaml` for the current Safe Plan assumptions. The latter is CPU-only and uncalibrated; see `THIBAULT_ROV_PROFILE.md`.
+Runs write a resolved config, CSV, JSON summary and plot under `outputs/` before opening the viewer. Playback begins when a browser connects; use Play/Restart to control it. Ctrl+C stops the server. The default vehicle is the published BlueROV2 reference. `generic_rov.yaml` is the older two-motor design variant; use `thibault_rov_provisional.yaml` for the current uncalibrated Safe Plan assumptions on CPU or GPU. See `THIBAULT_ROV_PROFILE.md`.

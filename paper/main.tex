@@ -1,0 +1,56 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{graphicx,amsmath,booktabs}
+\title{Actuator-Predictor Fidelity, Horizon and Tuning in Moving-Mass Underwater Vehicle Control: A Simulation Study}
+\author{\IEEEauthorblockN{Authors to be confirmed}\IEEEauthorblockA{Affiliations to be confirmed}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Predictive control of an underactuated underwater vehicle with a moving internal mass depends on both the actuator model and controller design. We compare three carriage predictors in a common locally linearized predictive controller: an idealized zero-lag model, a generic first-order lag, and a lag fitted to a nominal simulated actuator. Across 120 reserved simulation episodes, the zero-lag predictor has a smaller maximum absolute vertical tracking error in every paired comparison under the selected shared tuning and two tested plants. The average difference is approximately 1.3 mm against the fitted predictor and 2.2 mm against the generic predictor. Development-only experiments show that increasing the prediction horizon narrows this difference, and modifying the fitted controller's weights can reverse individual comparisons. These observations qualify the shared-tuning result and do not establish a general ordering of actuator models. The vehicle and actuator parameters are provisional and the study is simulation-only.
+\end{abstract}
+\begin{IEEEkeywords} underwater robotics, moving mass, model predictive control, actuator dynamics, simulation \end{IEEEkeywords}
+\section{Introduction}
+Underwater vehicles are subject to coupled dynamics, limited control authority and uncertainty. Predictive control has been used for demanding maneuvers on underactuated vehicles, including experiments with a hydrobatic AUV \cite{bhat}. Internal moving masses provide another means of changing attitude, with their dynamics coupled to the vehicle \cite{rambech}. A practical model-design question is how the representation of that actuator interacts with the horizon and tuning of a predictive controller.
+
+We study one simulated vehicle concept with two horizontal thrusters and an internal translating mass. We compare three predictors with a fixed common controller, then examine horizon and weight sensitivity on development episodes. Our contribution is an auditable comparison for this plant and task, rather than a general claim that simpler models track better. The reference dynamics are provisional; no physical vehicle is tested.
+\section{Vehicle and Control}
+The simulated plant combines rigid-body motion, hydrodynamic and hydrostatic forces, two horizontal thrusters and a constrained internal rail. Parameters draw on an open-source underwater benchmark \cite{bluerov}, adapted to a provisional moving-mass vehicle; the adaptation is not experimentally identified. Horizontal thrust and differential thrust provide forward and yaw authority. Translating the mass changes the vehicle's attitude and thereby its vertical motion while moving.
+
+The controller uses a nonlinear reduced predictor linearized locally around the current candidate sequence. At each control update it constructs a bounded quadratic approximation and solves for actuator corrections. Thus the implemented controller should be described as locally linearized MPC, rather than assumed to solve a full nonlinear program. The input is normalized left and right thrust and a rail-reference rate. The same state and action weights, prediction step of 0.2 s, horizon of ten steps and solver settings are used in the primary comparison. The three carriage predictions are: zero lag, generic first-order lag $\tau=0.25$ s, and a first-order lag $\tau=0.1751$ s fitted to a nominal simulated actuator response. This fit should not be interpreted as hardware calibration.
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{figures/figure1.pdf}\caption{Vehicle and controller concept, and timing of the combined reference. The isolated descent omits the turn and the subsequent ascent.}\label{fig:system}\end{figure}
+\section{Experimental Design}
+The frozen primary campaign uses seeds 401--410, nominal and softened servo plants, the combined maneuver and isolated descent, and all three predictors. This yields 120 episodes of 64 s, with matched seeds within each condition. Position noise has standard deviation 5 mm; position observations have 80 ms delay, and the simulated command and computation delays are 40 and 20 ms respectively. The primary outcome is the maximum absolute vertical error over the complete episode. A lateral $\pm5$ cm and vertical $\pm4$ cm corridor is checked from $t=0$; phase-end gates additionally require a forward crossing within a one-second window. Completion, corridor compliance and gate crossings are reported separately.
+
+Two analyses are exploratory. First, horizons of 1.6 and 2.4 s are compared with the 2.0 s pilot on development seed 301. Second, calibrated-predictor weights are varied on development seeds 301--302, with a doubled vertical position cost and/or halved rail-action effort cost. The latter does not halve the separate action-change cost. No new controller is selected or evaluated on the reserved seeds from this grid.
+\section{Results}
+All 120 episodes completed and all scheduled gates were crossed within tolerance, but none met the strict full-time corridor criterion. This distinction matters: passing the gates is not continuous corridor compliance. Under shared tuning, zero lag attained lower peak vertical error than both lagged predictors in every matched seed, plant and maneuver comparison. However, the two maneuver conditions share the same initial descent and produce identical whole-episode peak values for matched settings; the repeated peaks must not be treated as independent evidence of two distinct peak-error events.
+
+For the nominal plant and combined maneuver, mean peak vertical errors were approximately 4.59 cm for zero lag, 4.72 cm for the fitted predictor and 4.81 cm for the generic predictor. For the softened actuator, the corresponding values were approximately 4.80, 4.93 and 5.02 cm. Results by condition and the stricter corridor outcome should be taken from the generated table rather than inferred from a single representative trajectory.
+\begin{table}[t]
+\caption{Reserved campaign: mean peak and RMS vertical error (cm). Each row has 10 completed episodes, all gates passed and zero full-time corridor passes. C: combined; D: descent.}
+\label{tab:results}\centering\scriptsize
+\begin{tabular}{llrrrrrr}\toprule
+Plant & Case & \multicolumn{2}{c}{Zero} & \multicolumn{2}{c}{Calibrated} & \multicolumn{2}{c}{Generic}\\
+ & & Peak & RMS & Peak & RMS & Peak & RMS \\\midrule
+Nominal & C & 4.59 & 1.62 & 4.72 & 1.73 & 4.81 & 1.82\\
+Nominal & D & 4.59 & 1.57 & 4.72 & 1.67 & 4.81 & 1.75\\
+Soft & C & 4.80 & 1.75 & 4.93 & 1.89 & 5.02 & 2.00\\
+Soft & D & 4.80 & 1.69 & 4.93 & 1.82 & 5.02 & 1.92\\\bottomrule
+\end{tabular}\end{table}
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{figures/figure2.pdf}\caption{Paired reserved-seed peak vertical errors. Dotted line: 4 cm vertical corridor limit. Z, C and G denote zero, calibrated and generic predictors.}\label{fig:results}\end{figure}
+
+The horizon sensitivity changes the interpretation. For development seed 301, extending the horizon to 2.4 s yielded near-identical errors among predictors in both plants; a single seed does not establish equivalence. The weight grid also changes the ordering in some development cases. Reducing the rail-action effort cost produced a smaller peak for the calibrated predictor in three of four matched development cases. Doubling the vertical cost reduced the peak in two of four cases and increased average motor-command total variation. These are different interventions: the activity increase must not be attributed automatically to the rail-cost change.
+\begin{figure}[t]\centering\includegraphics[width=\columnwidth]{figures/figure3.pdf}\caption{Development horizon and weight sensitivity, adaptive estimate in one pilot, and per-episode software timing. Negative differences favour calibrated; dotted line in (d) is 20 ms.}\label{fig:sensitivity}\end{figure}
+\section{Discussion and Limitations}
+The shared-tuning experiment is consistent with the proposition that a more detailed internal actuator predictor does not automatically reduce closed-loop tracking error under a fixed design. It does not prove that a zero-lag predictor is universally preferable, nor does it isolate a physical mechanism such as phase compensation. The near tie at the longer horizon and the development weight perturbations both limit generalization. The fitted actuator time constant is obtained from simulated data and does not establish physical fidelity of the carriage or hull.
+
+An adaptive scalar predictor was examined separately during development. Although it improved some carriage-prediction errors, it did not consistently improve trajectory tracking; the fitted parameter sometimes reached its imposed bound. The bound is explained by the constrained estimator, while the physical cause has not been isolated. A separate software deadline experiment discarded late outputs and held the previous accepted command. Its effect was small in the tested runs, but asynchronous scheduling, overlapping jobs and real hardware were not modeled. Percentile software timings alone do not prove deadline compliance.
+
+The noise seeds are not independent vehicle designs. The two plants, limited scenarios, shared early descent, horizon sweep using one development seed and small weight grid restrict external validity. Additional plant variation, independent tuning budgets and hardware measurements would be required for broader engineering guidance.
+\section{Conclusion}
+For a simulated moving-mass underwater vehicle and a common locally linearized MPC design, actuator-predictor choice affected peak vertical tracking. A zero-lag predictor performed best in the frozen shared-tuning comparison; development results show that the difference depends on horizon and controller weights. Future work should examine independently tuned controllers and measure the actual vehicle and carriage dynamics.
+\begin{thebibliography}{1}
+\bibitem{bhat} S. Bhat, C. Panteli, I. Stenius and D. V. Dimarogonas, ``Nonlinear model predictive control for hydrobatics: Experiments with an underactuated AUV,'' \emph{Journal of Field Robotics}, vol. 40, pp. 1840--1859, 2023, doi: 10.1002/rob.22218.
+\bibitem{rambech} A. B. Rambech, I. B. Saksvik and V. Hassani, ``Combining moving mass actuators and manoeuvring models for underwater vehicles: A Lagrangian approach,'' 2025, arXiv:2510.25479. \emph{Verify final bibliographic details before submission.}
+\bibitem{bluerov} M. von Benzon et al., ``An open-source benchmark simulator: Control of a BlueROV2 underwater robot,'' \emph{Journal of Marine Science and Engineering}, vol. 10, no. 12, 1898, 2022, doi: 10.3390/jmse10121898.
+\end{thebibliography}
+\end{document}

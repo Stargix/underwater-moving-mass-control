@@ -1,0 +1,20 @@
+<asset>
+    <mesh name="robot_visual" file="charlie_model_simplified.stl"/>
+    <mesh name="robot_collision" file="charlie_model_simplified.stl"/>
+</asset>
+
+<worldbody>
+    <body name="robot">
+
+        <!-- Géométrie visuelle -->
+        <geom type="mesh"
+              mesh="robot_visual"
+              contype="0"
+              conaffinity="0"/>
+
+        <!-- Géométrie de collision -->
+        <geom type="mesh"
+              mesh="robot_collision"/>
+
+    </body>
+</worldbody>

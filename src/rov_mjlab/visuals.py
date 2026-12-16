@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from functools import lru_cache
+from math import radians
 from pathlib import Path
 
 import trimesh
@@ -38,6 +39,9 @@ def assembly_parts(cfg):
         mesh.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], [1, 0, 0]))
         return mesh
 
+    # Procedural frame, slider guides, lead screw, and rail stops disabled so
+    # the configured CAD mesh is the only body geometry shown by assembly_parts.
+    # Restore this block if you want those assembly details in the viewer.
     length = 2 * cfg.radii[0] - 0.02
     if cfg.actuation_model == "piecewise_static":
         frame_y = cfg.radii[1] - 0.014
@@ -47,22 +51,20 @@ def assembly_parts(cfg):
     else:
         frame_y, frame_top, frame_bottom = 0.235, 0.105, -0.115
         rail_length = length
-    # Only the open supporting frame, actual thrusters, slider and its guide
-    # are shown. No transparent shell or invented electronics/float shapes.
-    for side in (-1, 1):
-        for z in (frame_bottom, frame_top):
-            box(f"frame_long_{side}_{z}", (length, 0.014, 0.014), (0, side * frame_y, z))
-        for x in (-0.19, 0.19):
-            box(
-                f"frame_upright_{side}_{x}",
-                (0.016, 0.014, frame_top - frame_bottom),
-                (x, side * frame_y, (frame_top + frame_bottom) / 2),
-            )
-            box(
-                f"crossbar_{side}_{x}",
-                (0.014, frame_y, 0.014),
-                (x, side * frame_y / 2, frame_bottom),
-            )
+    # for side in (-1, 1):
+    #     for z in (frame_bottom, frame_top):
+    #         box(f"frame_long_{side}_{z}", (length, 0.014, 0.014), (0, side * frame_y, z))
+    #     for x in (-0.19, 0.19):
+    #         box(
+    #             f"frame_upright_{side}_{x}",
+    #             (0.016, 0.014, frame_top - frame_bottom),
+    #             (x, side * frame_y, (frame_top + frame_bottom) / 2),
+    #         )
+    #         box(
+    #             f"crossbar_{side}_{x}",
+    #             (0.014, frame_y, 0.014),
+    #             (x, side * frame_y / 2, frame_bottom),
+    #         )
     if cfg.moving_mass:
         for side in (-1, 1):
             add(
@@ -84,12 +86,23 @@ def assembly_parts(cfg):
                 (endpoint, 0, -0.026),
                 (225, 103, 48),
             )
-    for i, thruster in enumerate(cfg.thrusters):
-        if cfg.actuation_model == "piecewise_static":
-            # U2 Mini envelope only; a CAD mesh is not present in the hardware repo.
-            mesh = cylinder_x(0.0385, 0.0958)
-        else:
-            mesh = t200_mesh().copy()
-        mesh.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], thruster.direction))
-        add(f"thruster_{i}", mesh, (56, 63, 73), thruster.position)
+    if cfg.visual_mesh_path is not None:
+        cad_mesh = trimesh.load_mesh(cfg.visual_mesh_path)
+        cad_mesh.apply_scale(cfg.visual_mesh_scale)
+        cad_mesh.apply_transform(
+            trimesh.transformations.euler_matrix(
+                *(radians(angle) for angle in cfg.visual_mesh_rotation_deg), axes="sxyz"
+            )
+        )
+        cad_mesh.apply_translation(cfg.visual_mesh_offset)
+        parts.append(Part("cad_visual", cad_mesh, (142, 158, 168)))
+    # Procedural thruster meshes disabled; restore this loop to show them again.
+    # for i, thruster in enumerate(cfg.thrusters):
+    #     if cfg.actuation_model == "piecewise_static":
+    #         # U2 Mini envelope only; a CAD mesh is not present in the hardware repo.
+    #         mesh = cylinder_x(0.0385, 0.0958)
+    #     else:
+    #         mesh = t200_mesh().copy()
+    #     mesh.apply_transform(trimesh.geometry.align_vectors([0, 0, 1], thruster.direction))
+    #     add(f"thruster_{i}", mesh, (56, 63, 73), thruster.position)
     return parts

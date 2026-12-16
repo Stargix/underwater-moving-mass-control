@@ -6,21 +6,41 @@ import json
 import platform
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import mujoco
 import numpy as np
 
 from . import __version__
+from .experiments import TrialCfg, grid_aligned_duration, run_trial, save_trial
 from .logging import save_run
 from .model import write_xml
 from .params import load_config, resolved_config
 from .readiness import preflight_report
+from .references import MANEUVER_BENCHMARK_CASES, RetimedManeuver, make_maneuver_benchmark
 from .scenarios import SCENARIOS, scenario_command
+from .sensors import SensorCfg
 from .sim.cpu_backend import CpuROV
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "configs" / "bluerov2_reference.yaml"
+TRACK_CONTROLLERS = (
+    "cascade", "cascade_vertical_006", "cascade_vertical_008", "cascade_full_rail",
+    "cascade_full_rail_preview_15", "cascade_full_rail_preview_30", "mpc",
+    "slew_only_mpc", "calibrated_rail_mpc", "offline_slew_mpc",
+    "offline_calibrated_mpc", "offline_generic_rail_mpc", "nmpc",
+    "slew_only_nmpc", "calibrated_rail_nmpc", "offline_slew_nmpc",
+    "offline_calibrated_nmpc", "offline_adaptive_rail_mpc",
+    "offline_frozen_rail_mpc", "zero_h8", "generic_h8", "calibrated_h8",
+    "zero_h12", "generic_h12", "calibrated_h12", "calibrated_shared_weights",
+    "calibrated_vertical_x2", "calibrated_rail_effort_half",
+    "calibrated_vertical_x2_rail_effort_half",
+    *(f"{predictor}__{case}__h{horizon}"
+      for predictor in ("zero", "calibrated")
+      for case in ("shared", "vertical_x2", "rail_half", "both")
+      for horizon in (10, 12)),
+)
 
 
 def _config(path: str | None):
@@ -207,6 +227,109 @@ def preflight(args: argparse.Namespace) -> int:
     return 0
 
 
+def _make_track_controller(name: str, vehicle):
+    """Create one registered controller or controller-study variant."""
+    from .controllers import adaptive_rail, cascade, independent_tuning
+    from .controllers import mpc, nmpc, rail_horizon_sensitivity, weight_sensitivity
+
+    factories = {
+        "cascade": cascade.CascadeController,
+        "cascade_vertical_006": cascade.cascade_vertical_006,
+        "cascade_vertical_008": cascade.cascade_vertical_008,
+        "cascade_full_rail": cascade.cascade_full_rail,
+        "cascade_full_rail_preview_15": cascade.cascade_full_rail_preview_15,
+        "cascade_full_rail_preview_30": cascade.cascade_full_rail_preview_30,
+        "mpc": mpc.MPCController,
+        "slew_only_mpc": mpc.slew_only_mpc,
+        "calibrated_rail_mpc": mpc.calibrated_rail_mpc,
+        "offline_slew_mpc": mpc.offline_slew_mpc,
+        "offline_calibrated_mpc": mpc.offline_calibrated_mpc,
+        "offline_generic_rail_mpc": mpc.offline_generic_rail_mpc,
+        "nmpc": nmpc.NonlinearMPCController,
+        "slew_only_nmpc": nmpc.slew_only_nmpc,
+        "calibrated_rail_nmpc": nmpc.calibrated_rail_nmpc,
+        "offline_slew_nmpc": nmpc.offline_slew_nmpc,
+        "offline_calibrated_nmpc": nmpc.offline_calibrated_nmpc,
+        "offline_adaptive_rail_mpc": adaptive_rail.offline_adaptive_rail_mpc,
+        "offline_frozen_rail_mpc": adaptive_rail.offline_frozen_rail_mpc,
+        "zero_h8": rail_horizon_sensitivity.zero_h8,
+        "generic_h8": rail_horizon_sensitivity.generic_h8,
+        "calibrated_h8": rail_horizon_sensitivity.calibrated_h8,
+        "zero_h12": rail_horizon_sensitivity.zero_h12,
+        "generic_h12": rail_horizon_sensitivity.generic_h12,
+        "calibrated_h12": rail_horizon_sensitivity.calibrated_h12,
+        "calibrated_shared_weights": weight_sensitivity.calibrated_shared_weights,
+        "calibrated_vertical_x2": weight_sensitivity.calibrated_vertical_x2,
+        "calibrated_rail_effort_half": weight_sensitivity.calibrated_rail_effort_half,
+        "calibrated_vertical_x2_rail_effort_half":
+            weight_sensitivity.calibrated_vertical_x2_rail_effort_half,
+    }
+    if name not in factories and "__" in name:
+        factories[name] = getattr(independent_tuning, name)
+    if name not in factories:
+        raise ValueError(f"Unknown tracking controller {name!r}")
+    return factories[name](vehicle)
+
+
+def replay(args: argparse.Namespace) -> int:
+    """Play a saved tracking trial or scripted demo from its output directory."""
+    from .replay import load_recording
+    from .viewer import run_trial_viewer
+
+    trial = load_recording(args.recording)
+    run_trial_viewer(trial, realtime=not args.fast, port=args.port)
+    return 0
+
+
+def track(args: argparse.Namespace) -> int:
+    """Run a deterministic maneuver-benchmark case with a selected controller."""
+    _cfg_path, cfg = _config(args.config)
+    reference = make_maneuver_benchmark(args.case, tuple(cfg.initial_position))
+    if args.speed is not None:
+        reference = RetimedManeuver(reference, args.speed)
+    duration = args.duration
+    if duration is None:
+        duration = grid_aligned_duration(reference.duration_s, cfg.control_hz)
+    controller = _make_track_controller(args.controller, cfg)
+    controller_name = (
+        "cascade_maneuver_benchmark_v5" if args.controller == "cascade" else args.controller
+    )
+    trial = run_trial(
+        cfg,
+        TrialCfg(
+            duration_s=duration,
+            seed=args.seed,
+            sensors=SensorCfg(
+                position_delay_s=args.position_delay,
+                position_std_m=args.position_noise,
+                attitude_std_rad=args.attitude_noise,
+                encoder_std_m=args.encoder_noise,
+            ),
+            command_delay_s=args.command_delay,
+            computation_latency_s=args.computation_latency,
+            tracking_tolerance_m=args.success_tolerance,
+        ),
+        reference,
+        controller,
+        controller_name=controller_name,
+    )
+    output = (
+        Path(args.output).resolve()
+        if args.output
+        else ROOT / "outputs" / "trials" /
+        datetime.now(UTC).strftime(f"{args.controller}_{args.case}_%Y%m%dT%H%M%S_%fZ")
+    )
+    save_trial(trial, output)
+    print(json.dumps({"output": str(output), **trial.metrics()}, indent=2))
+    if trial.status != "completed":
+        return 1
+    if args.viewer:
+        from .viewer import run_trial_viewer
+
+        run_trial_viewer(trial, realtime=not args.fast, port=args.port)
+    return 0
+
+
 def benchmark(args: argparse.Namespace) -> int:
     cfg_path, cfg = _config(args.config)
     records = []
@@ -264,6 +387,37 @@ def main() -> int:
     p = sub.add_parser("preflight", help="Summarize a profile before implementing controllers")
     p.add_argument("--config")
     p.set_defaults(func=preflight)
+    p = sub.add_parser(
+        "track", help="Run a fixed, literature-motivated maneuver benchmark case"
+    )
+    p.add_argument("--config")
+    p.add_argument("--case", choices=MANEUVER_BENCHMARK_CASES, default="depth-only")
+    p.add_argument(
+        "--controller",
+        choices=TRACK_CONTROLLERS,
+        default="cascade",
+        help="Controller factory/variant to use (default: cascade)",
+    )
+    p.add_argument("--speed", type=float, metavar="M/S", help="Retime the same spatial trajectory")
+    p.add_argument("--duration", type=float)
+    p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--position-noise", type=float, default=0.0, metavar="M")
+    p.add_argument("--attitude-noise", type=float, default=0.0, metavar="RAD")
+    p.add_argument("--encoder-noise", type=float, default=0.0, metavar="M")
+    p.add_argument("--position-delay", type=float, default=0.0, metavar="S")
+    p.add_argument("--command-delay", type=float, default=0.0, metavar="S")
+    p.add_argument("--computation-latency", type=float, default=0.0, metavar="S")
+    p.add_argument("--success-tolerance", type=float, metavar="M")
+    p.add_argument("--output", help="New result directory; existing directories are not overwritten")
+    p.add_argument("--viewer", action="store_true", help="Play the recorded trial in the browser")
+    p.add_argument("--fast", action="store_true", help="Play back at 100 frames per second")
+    p.add_argument("--port", type=int, default=8080)
+    p.set_defaults(func=track)
+    p = sub.add_parser("replay", help="Replay a saved trial or demo output directory")
+    p.add_argument("recording", help="Path to a saved output directory")
+    p.add_argument("--fast", action="store_true", help="Play back at 100 frames per second")
+    p.add_argument("--port", type=int, default=8080)
+    p.set_defaults(func=replay)
     p = sub.add_parser("demo", help="Run a scripted, force-driven scenario")
     p.add_argument("--scenario", choices=SCENARIOS, default="forward-turn")
     p.add_argument("--backend", choices=("cpu", "gpu"), default="cpu")

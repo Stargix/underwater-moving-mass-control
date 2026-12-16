@@ -1,4 +1,6 @@
 .venv/
+/paper_followup_v2/
+/hydro_uncertainty_v2/
 .tools/
 __pycache__/
 .pytest_cache/

@@ -1,0 +1,10 @@
+{
+  "rail-spiral-late-v1": {
+    "manifest.json": "8417de0649f1e4921b39175ab91ed4b8e97d92221ddd4aa7831c5cd12a9493fa",
+    "trials.csv": "86adec91632931abd43f031258e9db09339880d0b272f1303f0d92c30d9e6cdb"
+  },
+  "rail-spiral-symmetric-v1": {
+    "manifest.json": "94d8dea5edbe871828273f7e6b933f4c2fa7d467cddddfa333560438ba2ee34c",
+    "trials.csv": "27a27336e45035b74c96b76ef00048da537610cc20d5bbeb500fcfadb7850ecd"
+  }
+}

@@ -1,0 +1,36 @@
+[
+  {
+    "case": "overlap_left",
+    "plant": "nominal",
+    "predictor": "generic",
+    "seed": 17001,
+    "peak_time_s": 34.63999999999637,
+    "vertical_error_cm": 4.065665341844094,
+    "rail_position_mm": 69.98298494214903,
+    "rail_velocity_mm_s": 0.32472201588118754,
+    "pitch_deg": 13.334546750966066,
+    "rail_effort_n": -1.0879341768741728,
+    "rail_limit_mm": [
+      -70.0,
+      70.0
+    ],
+    "selection": "lowest qualifying seed; not necessarily typical"
+  },
+  {
+    "case": "progressive_spiral",
+    "plant": "nominal",
+    "predictor": "calibrated",
+    "seed": 17001,
+    "peak_time_s": 64.00000000003224,
+    "vertical_error_cm": 3.9029969978849888,
+    "rail_position_mm": 39.718163946966555,
+    "rail_velocity_mm_s": 7.888806289616475,
+    "pitch_deg": 6.61484983494241,
+    "rail_effort_n": -0.5851061829271766,
+    "rail_limit_mm": [
+      -70.0,
+      70.0
+    ],
+    "selection": "lowest nominal seed and predictor; no nominal final-corridor violation"
+  }
+]
