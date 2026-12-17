@@ -27,12 +27,12 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "configs" / "thibault_rov_provisional.yaml"
 
 
-def training_plot_title(args: argparse.Namespace) -> str:
+def training_plot_title(args: argparse.Namespace, device: str) -> str:
     return (
         f"PPO training | case={args.case} | timesteps={args.total_timesteps} "
         f"| lr={args.learning_rate:g} | gamma={args.gamma:g} "
         f"| seed={args.seed} | n_steps={args.n_steps} "
-        f"| batch_size={args.batch_size}"
+        f"| batch_size={args.batch_size} | device={device}"
     )
 
 
@@ -91,6 +91,7 @@ def checkpoint_filename(
     case: str,
     total_timesteps: int,
     *,
+    device: str,
     learning_rate: float,
     gamma: float,
     seed: int,
@@ -99,12 +100,23 @@ def checkpoint_filename(
 ) -> str:
     return (
         f"ppo_{case}_steps{total_timesteps}_lr{learning_rate:g}"
-        f"_gamma{gamma:g}_seed{seed}_nsteps{n_steps}_batch{batch_size}.zip"
+        f"_gamma{gamma:g}_seed{seed}_nsteps{n_steps}_batch{batch_size}"
+        f"_{device}.zip"
     )
 
 
 def train(args: argparse.Namespace) -> Path:
     torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
+    if args.device == "cuda" and not torch.cuda.is_available():
+        raise ValueError("CUDA was requested but PyTorch cannot access a CUDA device")
+    device = (
+        ("cuda" if torch.cuda.is_available() else "cpu")
+        if args.device == "auto"
+        else args.device
+    )
+    print(f"Training PPO on {device}")
     config = load_config(args.config)
     reference = make_maneuver_benchmark(args.case, config.initial_position)
     training_env = Monitor(
@@ -124,10 +136,10 @@ def train(args: argparse.Namespace) -> Path:
         seed=args.seed,
         policy_kwargs={"net_arch": [64, 64]},
         verbose=1,
-        device="cpu",
+        device=device,
     )
     progress_callback = TrainingProgressCallback(
-        training_plot_title(args),
+        training_plot_title(args, device),
         update_interval=args.plot_update_steps,
         enabled=not args.no_plot,
     )
@@ -144,6 +156,7 @@ def train(args: argparse.Namespace) -> Path:
         / checkpoint_filename(
             args.case,
             args.total_timesteps,
+            device=device,
             learning_rate=args.learning_rate,
             gamma=args.gamma,
             seed=args.seed,
@@ -186,6 +199,12 @@ def main() -> None:
     parser.add_argument("--total-timesteps", type=int, default=10000)
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--gamma", type=float, default=0.99)
+    parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "cuda"),
+        default="auto",
+        help="training device; auto selects CUDA when available",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--n-steps", type=int, default=512)
     parser.add_argument("--batch-size", type=int, default=64)
@@ -215,6 +234,8 @@ def main() -> None:
         parser.error("--learning-rate must be positive and finite")
     if not 0.0 <= args.gamma <= 1.0:
         parser.error("--gamma must be in [0, 1]")
+    if args.device == "cuda" and not torch.cuda.is_available():
+        parser.error("--device cuda requested, but PyTorch cannot access a CUDA device")
     if args.max_episode_steps is not None and args.max_episode_steps < 1:
         parser.error("--max-episode-steps must be positive")
     if args.plot_update_steps < 1:

@@ -174,7 +174,8 @@ def main():
         if args.algorithm == "dqn":
             algorithm_parameters = (
                 f"lr={args.learning_rate:g}, hidden={args.hidden_size}, "
-                "batch=32, replay=10000, target=250"
+                "batch=32, replay=10000, target=250, "
+                f"device={controller.device}"
             )
         else:
             algorithm_parameters = f"alpha={args.alpha:g}"

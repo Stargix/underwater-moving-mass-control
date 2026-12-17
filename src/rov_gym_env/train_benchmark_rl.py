@@ -123,6 +123,8 @@ def train(args: argparse.Namespace) -> Path:
     algorithm = getattr(args, "algorithm", "q-learning")
     if algorithm == "dqn":
         torch.manual_seed(args.seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(args.seed)
         controller = DQNController(
             gamma=args.gamma,
             epsilon=args.epsilon,
@@ -135,6 +137,7 @@ def train(args: argparse.Namespace) -> Path:
             batch_size=args.batch_size,
             target_update_interval=args.target_update_interval,
         )
+        print(f"Training DQN on {controller.device}")
     else:
         controller = QLearningController(
             alpha=args.alpha,
@@ -149,7 +152,8 @@ def train(args: argparse.Namespace) -> Path:
         algorithm_parameters = (
             f"lr={args.learning_rate:g}, hidden={args.hidden_size}, "
             f"target={args.target_update_interval}, gamma={args.gamma:g}, "
-            f"epsilon={args.epsilon:g}/{args.epsilon_decay:g}/{args.epsilon_min:g}"
+            f"epsilon={args.epsilon:g}/{args.epsilon_decay:g}/{args.epsilon_min:g}, "
+            f"device={controller.device}"
         )
     else:
         algorithm_parameters = (

@@ -1,10 +1,12 @@
-"""Deep Q-learning controller with a target network and experience replay."""
+"""Deep Q-learning for the ROV, adapted from the CartPole course example."""
 
 # ruff: noqa: N999
 
 from __future__ import annotations
 
+from collections import deque
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import torch
@@ -14,10 +16,76 @@ from torch.nn import functional as F
 from rov_gym_env.features import OBSERVATION_SIZE
 
 
-class DQNController:
-    """Discrete-action DQN with epsilon-greedy control and replay updates."""
+class Transition(NamedTuple):
+    state: np.ndarray
+    action: int
+    next_state: np.ndarray
+    reward: float
+    done: bool
 
-    CHECKPOINT_VERSION = 2
+
+class ExperienceBuffer:
+    """Fixed-capacity replay memory, sampled uniformly without replacement."""
+
+    def __init__(self, max_capacity: int):
+        if isinstance(max_capacity, bool) or not isinstance(max_capacity, int) or max_capacity < 1:
+            raise ValueError("max_capacity must be a positive integer")
+        self.buffer: deque[Transition] = deque(maxlen=max_capacity)
+
+    def add_experience(
+        self,
+        state: np.ndarray,
+        action: int,
+        next_state: np.ndarray,
+        reward: float,
+        done: bool,
+    ) -> None:
+        self.buffer.append(
+            Transition(
+                state.copy(),
+                int(action),
+                next_state.copy(),
+                float(reward),
+                bool(done),
+            )
+        )
+
+    def get_random_samples(
+        self,
+        sample_size: int,
+        rng: np.random.Generator,
+    ) -> list[Transition]:
+        if not 1 <= sample_size <= len(self.buffer):
+            raise ValueError("sample_size must be between 1 and the replay size")
+        indices = rng.choice(len(self.buffer), size=sample_size, replace=False)
+        transitions = tuple(self.buffer)
+        return [transitions[int(index)] for index in indices]
+
+    def __len__(self) -> int:
+        return len(self.buffer)
+
+
+class Deep_Q_Network(nn.Module):
+    """MLP that estimates a Q-value for each discretized ROV action."""
+
+    def __init__(self, observation_size: int, action_count: int, hidden_size: int):
+        super().__init__()
+        self.layers = nn.Sequential(
+            nn.Linear(observation_size, hidden_size),
+            nn.ReLU(),
+            nn.Linear(hidden_size, hidden_size),
+            nn.ReLU(),
+            nn.Linear(hidden_size, action_count),
+        )
+
+    def forward(self, state: torch.Tensor) -> torch.Tensor:
+        return self.layers(state)
+
+
+class DQNController:
+    """Epsilon-greedy DQN with replay, a target network, and Huber loss."""
+
+    CHECKPOINT_VERSION = 3
     OBSERVATION_SCALE = np.asarray(
         [
             5.0, 5.0, 5.0,
@@ -77,6 +145,7 @@ class DQNController:
         self.replay_capacity = replay_capacity
         self.batch_size = batch_size
         self.target_update_interval = target_update_interval
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         action_values = np.linspace(-1.0, 1.0, action_granularity, dtype=np.float32)
         self.actions = np.asarray(
@@ -90,29 +159,23 @@ class DQNController:
         )
         self.rng = np.random.default_rng()
 
-        self.online_network = self._make_network()
-        self.target_network = self._make_network()
+        self.online_network = self._make_network().to(self.device)
+        self.target_network = self._make_network().to(self.device)
         self.target_network.load_state_dict(self.online_network.state_dict())
         self.target_network.eval()
-        self.optimizer = torch.optim.Adam(
+        self.optimizer = torch.optim.RMSprop(
             self.online_network.parameters(),
             lr=self.learning_rate,
         )
-
-        self.replay_buffer: list[
-            tuple[np.ndarray, int, float, np.ndarray, bool]
-        ] = []
-        self._replay_cursor = 0
+        self.replay_buffer = ExperienceBuffer(self.replay_capacity)
         self.training_steps = 0
         self.last_loss: float | None = None
 
-    def _make_network(self) -> nn.Sequential:
-        return nn.Sequential(
-            nn.Linear(OBSERVATION_SIZE, self.hidden_size),
-            nn.ReLU(),
-            nn.Linear(self.hidden_size, self.hidden_size),
-            nn.ReLU(),
-            nn.Linear(self.hidden_size, len(self.actions)),
+    def _make_network(self) -> Deep_Q_Network:
+        return Deep_Q_Network(
+            OBSERVATION_SIZE,
+            len(self.actions),
+            self.hidden_size,
         )
 
     @staticmethod
@@ -131,15 +194,16 @@ class DQNController:
         return torch.as_tensor(
             observations / self.OBSERVATION_SCALE,
             dtype=torch.float32,
+            device=self.device,
         )
 
     def _greedy_action_index(self, observation: np.ndarray) -> int:
         observation = self._validate_observation(observation)
         with torch.no_grad():
-            values = self.online_network(
+            action_values = self.online_network(
                 self._network_input(observation[np.newaxis, :])
             )
-        return int(torch.argmax(values, dim=1).item())
+        return int(torch.argmax(action_values, dim=1).item())
 
     def greedy_action(self, observation: np.ndarray) -> np.ndarray:
         return self.actions[self._greedy_action_index(observation)].copy()
@@ -147,10 +211,10 @@ class DQNController:
     def act(self, observation: np.ndarray, explore: bool = True) -> np.ndarray:
         observation = self._validate_observation(observation)
         if explore and self.rng.random() < self.epsilon:
-            index = int(self.rng.integers(len(self.actions)))
+            action_index = int(self.rng.integers(len(self.actions)))
         else:
-            index = self._greedy_action_index(observation)
-        return self.actions[index].copy()
+            action_index = self._greedy_action_index(observation)
+        return self.actions[action_index].copy()
 
     def decay_epsilon(self) -> None:
         self.epsilon = max(self.epsilon_min, self.epsilon * self.epsilon_decay)
@@ -179,50 +243,60 @@ class DQNController:
             raise ValueError("reward must be finite")
 
         action_index = int(np.argmin(np.sum((self.actions - action) ** 2, axis=1)))
-        transition = (
-            observation.copy(),
+        done = bool(terminated or truncated)
+        self.replay_buffer.add_experience(
+            observation,
             action_index,
+            next_observation,
             reward,
-            next_observation.copy(),
-            bool(terminated or truncated),
+            done,
         )
-        if len(self.replay_buffer) < self.replay_capacity:
-            self.replay_buffer.append(transition)
-        else:
-            self.replay_buffer[self._replay_cursor] = transition
-        self._replay_cursor = (self._replay_cursor + 1) % self.replay_capacity
-
         if len(self.replay_buffer) < self.batch_size:
             return None
 
-        sample_indices = self.rng.choice(
-            len(self.replay_buffer),
-            size=self.batch_size,
-            replace=False,
+        batch = self.replay_buffer.get_random_samples(self.batch_size, self.rng)
+        state_batch = self._network_input(np.stack([item.state for item in batch]))
+        action_batch = torch.as_tensor(
+            [item.action for item in batch],
+            dtype=torch.int64,
+            device=self.device,
         )
-        batch = [self.replay_buffer[int(index)] for index in sample_indices]
-        states, actions, rewards, next_states, terminal = zip(*batch, strict=True)
+        next_state_batch = self._network_input(
+            np.stack([item.next_state for item in batch])
+        )
+        reward_batch = torch.as_tensor(
+            [item.reward for item in batch],
+            dtype=torch.float32,
+            device=self.device,
+        )
+        done_mask = torch.as_tensor(
+            [item.done for item in batch],
+            dtype=torch.bool,
+            device=self.device,
+        )
 
-        state_tensor = self._network_input(np.stack(states))
-        next_state_tensor = self._network_input(np.stack(next_states))
-        action_tensor = torch.as_tensor(actions, dtype=torch.int64)
-        reward_tensor = torch.as_tensor(rewards, dtype=torch.float32)
-        terminal_tensor = torch.as_tensor(terminal, dtype=torch.float32)
-
-        predicted_values = self.online_network(state_tensor).gather(
+        state_action_values = self.online_network(state_batch).gather(
             1,
-            action_tensor.unsqueeze(1),
+            action_batch.unsqueeze(1),
         ).squeeze(1)
+        next_state_values = torch.zeros(
+            self.batch_size,
+            dtype=torch.float32,
+            device=self.device,
+        )
         with torch.no_grad():
-            next_values = self.target_network(next_state_tensor).max(dim=1).values
-            target_values = reward_tensor + (
-                self.gamma * (1.0 - terminal_tensor) * next_values
-            )
+            if torch.any(~done_mask):
+                next_state_values[~done_mask] = self.target_network(
+                    next_state_batch[~done_mask]
+                ).max(dim=1).values
+        expected_values = reward_batch + self.gamma * next_state_values
 
-        loss = F.smooth_l1_loss(predicted_values, target_values)
-        self.optimizer.zero_grad(set_to_none=True)
+        loss = F.smooth_l1_loss(state_action_values, expected_values)
+        self.optimizer.zero_grad()
         loss.backward()
-        nn.utils.clip_grad_norm_(self.online_network.parameters(), max_norm=10.0)
+        for parameter in self.online_network.parameters():
+            if parameter.grad is not None:
+                parameter.grad.data.clamp_(-1.0, 1.0)
         self.optimizer.step()
 
         self.training_steps += 1
@@ -269,7 +343,9 @@ def load_dqn_controller(path: str | Path) -> DQNController:
     """Load a DQN checkpoint created by :func:`save_dqn_controller`."""
     with np.load(path, allow_pickle=False) as checkpoint:
         if int(checkpoint["format_version"].item()) != DQNController.CHECKPOINT_VERSION:
-            raise ValueError("Unsupported DQN checkpoint version")
+            raise ValueError(
+                "Unsupported DQN checkpoint version; retrain with the current network"
+            )
         if str(checkpoint["algorithm"].item()) != DQNController.__name__:
             raise ValueError("Checkpoint does not contain a DQN controller")
         if int(checkpoint["observation_size"].item()) != OBSERVATION_SIZE:
@@ -303,6 +379,7 @@ def load_dqn_controller(path: str | Path) -> DQNController:
             loaded_state[name] = torch.as_tensor(
                 value,
                 dtype=current_state[name].dtype,
+                device=controller.device,
             )
 
         controller.online_network.load_state_dict(loaded_state)

@@ -10,6 +10,7 @@ from rov_gym_env.controllers import (
     load_controller,
     save_controller,
 )
+from rov_gym_env.controllers.DQL import Deep_Q_Network, ExperienceBuffer
 from rov_gym_env.test_gym_env import checkpoint_filename
 from rov_mjlab.controllers.tabular_rl import TabularRLController
 from rov_mjlab.params import load_config
@@ -232,6 +233,12 @@ def test_dqn_replay_training_and_checkpoint_round_trip(tmp_path):
         batch_size=2,
         target_update_interval=1,
     )
+    expected_device = "cuda" if torch.cuda.is_available() else "cpu"
+    assert str(controller.device) == expected_device
+    assert next(controller.online_network.parameters()).device.type == expected_device
+    assert isinstance(controller.online_network, Deep_Q_Network)
+    assert isinstance(controller.optimizer, torch.optim.RMSprop)
+    assert isinstance(controller.replay_buffer, ExperienceBuffer)
     observation = np.zeros(24, dtype=np.float32)
     observation[6] = 1.0
     action = controller.greedy_action(observation)
@@ -269,6 +276,8 @@ def test_dqn_replay_training_and_checkpoint_round_trip(tmp_path):
 
     assert isinstance(restored, DQNController)
     assert restored.hidden_size == 8
+    assert str(restored.device) == expected_device
+    assert next(restored.online_network.parameters()).device.type == expected_device
     np.testing.assert_array_equal(
         restored.greedy_action(observation),
         controller.greedy_action(observation),

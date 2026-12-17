@@ -236,7 +236,7 @@ def _make_track_controller(name: str, vehicle, checkpoint: Path | None = None):
 
         from .controllers.tabular_rl import TabularRLController
 
-        return TabularRLController(PPO.load(checkpoint, device="cpu"), vehicle, checkpoint)
+        return TabularRLController(PPO.load(checkpoint, device="auto"), vehicle, checkpoint)
     if name in {"tabular-rl", "dqn-rl"}:
         if checkpoint is None:
             raise ValueError(f"--controller-checkpoint is required for {name}")

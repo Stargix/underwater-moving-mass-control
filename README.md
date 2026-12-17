@@ -213,7 +213,12 @@ checkpoint filename records these settings and the training hyperparameters.
 
 The same benchmark pipeline also supports a neural DQN model. It uses the same
 observation, reward, action grid and randomized references, with a neural
-Q-function, replay buffer and target network:
+Q-function, replay buffer and target network. Its MLP, replay sampling,
+RMSprop optimizer, Huber loss and target-network updates follow the structure
+of the CartPole DQL example in `src/rov_gym_env/references/CH9_DQL_CartPole.py`.
+The previous ROV DQN implementation is archived as
+`src/rov_gym_env/references/DQL_backup.py`. DQN training and inference use CUDA
+when PyTorch detects a CUDA device, otherwise they fall back to CPU.
 
 ```bash
 uv run python src/rov_gym_env/train_benchmark_rl.py --algorithm dqn --episodes 20 --seed 7
@@ -242,8 +247,12 @@ and runs one deterministic Gym evaluation episode. It uses PPO's continuous
 target. A live figure updates with episode rewards and lengths during training;
 its title displays the case and PPO parameters. Use `--plot-update-steps` to
 change the refresh interval or `--no-plot` for a headless run. The saved model
-can also run through the benchmark simulator and viewer:
+can also run through the benchmark simulator and viewer. PPO training and
+deployment automatically select CUDA when available, with CPU fallback:
 
 ```bash
-uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-only --controller ppo-rl --controller-checkpoint outputs/controllers/ppo_depth-only_steps10000_lr0.0003_gamma0.99_seed0_nsteps512_batch64.zip --viewer
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-only --controller ppo-rl --controller-checkpoint outputs/controllers/ppo_depth-only_steps10000_lr0.0003_gamma0.99_seed0_nsteps512_batch64_cuda.zip --viewer
 ```
+
+Use `--device cpu` if PPO's small MLP trains faster on the CPU; Stable-Baselines3
+warns that this policy may not make efficient use of the GPU.
