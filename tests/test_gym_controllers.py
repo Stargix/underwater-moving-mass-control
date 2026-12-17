@@ -151,6 +151,49 @@ def test_tabular_policy_maps_gym_observation_and_actions_to_benchmark():
     )
 
 
+def test_continuous_policy_maps_ppo_actions_to_benchmark():
+    class Policy:
+        def __init__(self):
+            self.observations = []
+
+        def predict(self, observation, deterministic=False):
+            assert deterministic
+            self.observations.append(observation)
+            return np.array([-0.3, 0.4, 0.5], dtype=np.float32), None
+
+    policy = Policy()
+    vehicle = load_config("configs/thibault_rov_provisional.yaml")
+
+    class Reference:
+        def sample(self, time_s):
+            return np.zeros(3), np.zeros(3)
+
+    reference = Reference()
+    controller = TabularRLController(policy, vehicle, "ppo.zip")
+    observation = {
+        "time_s": 0.0,
+        "position_world_m": np.array([0.0, 0.0, -3.0]),
+        "linear_velocity_world_m_s": np.zeros(3),
+        "quaternion_wxyz": np.array([1.0, 0.0, 0.0, 0.0]),
+        "angular_velocity_body_rad_s": np.zeros(3),
+        "rail_position_m": 0.0,
+        "rail_velocity_m_s": 0.0,
+    }
+
+    command = controller(observation, reference)
+    np.testing.assert_array_equal(policy.observations[0][21:24], np.zeros(3))
+    np.testing.assert_allclose(command.left, -0.3)
+    np.testing.assert_allclose(command.right, 0.4)
+    low, high = vehicle.rail_range
+    np.testing.assert_allclose(command.rail_position, low + 0.75 * (high - low))
+
+    controller(observation, reference)
+    np.testing.assert_allclose(
+        policy.observations[1][21:24],
+        [-0.3, 0.4, 0.5],
+    )
+
+
 def test_checkpoint_filename_identifies_training_configuration():
     filename = checkpoint_filename(
         "q-learning",

@@ -225,3 +225,18 @@ uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth
 
 For a quick single-trajectory training and greedy-evaluation run, use
 `uv run python src/rov_gym_env/test_gym_env.py --algorithm dqn`.
+
+To try a continuous-action policy, train PPO on a selected benchmark case:
+
+```bash
+uv run python src/rov_gym_env/train_ppo.py --case depth-only --total-timesteps 10000
+```
+
+The script saves a Stable-Baselines3 ZIP model under `outputs/controllers/`
+and runs one deterministic Gym evaluation episode. It uses PPO's continuous
+`[-1, 1]^3` action distribution for the two thrusters and normalized rail
+target. The saved model can also run through the benchmark simulator and viewer:
+
+```bash
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-only --controller ppo-rl --controller-checkpoint outputs/controllers/ppo_depth-only_steps10000_lr0.0003_gamma0.99_seed0_nsteps512_batch64.zip --viewer
+```

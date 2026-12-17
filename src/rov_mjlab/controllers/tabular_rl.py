@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 import numpy as np
 
@@ -12,27 +12,46 @@ from ..references import ReferenceTrajectory
 from ..scenarios import Command
 
 
+@runtime_checkable
 class GreedyPolicy(Protocol):
     action_granularity: int
 
     def greedy_action(self, observation: np.ndarray) -> np.ndarray: ...
 
 
-class TabularRLController:
-    """Use a Gym discrete policy through the benchmark controller interface."""
+@runtime_checkable
+class ContinuousPolicy(Protocol):
+    def predict(
+        self,
+        observation: np.ndarray,
+        *,
+        deterministic: bool = False,
+    ) -> tuple[np.ndarray, object | None]: ...
 
-    def __init__(self, policy: GreedyPolicy, vehicle: ROVCfg, checkpoint: str | Path):
+
+class TabularRLController:
+    """Use a discrete or continuous Gym policy in benchmark trials."""
+
+    def __init__(
+        self,
+        policy: GreedyPolicy | ContinuousPolicy,
+        vehicle: ROVCfg,
+        checkpoint: str | Path,
+    ):
         if len(vehicle.thrusters) != 2 or vehicle.moving_mass <= 0:
             raise ValueError(
-                "The tabular RL controller requires two thrusters and a moving mass"
+                "The Gym RL controller requires two thrusters and a moving mass"
             )
+        if not isinstance(policy, (GreedyPolicy, ContinuousPolicy)):
+            raise TypeError("policy must provide greedy_action() or predict()")
         self.policy = policy
         self.vehicle = vehicle
         self.parameters = {
             "algorithm": type(policy).__name__,
             "checkpoint": str(Path(checkpoint).resolve()),
-            "action_granularity": policy.action_granularity,
         }
+        if isinstance(policy, GreedyPolicy):
+            self.parameters["action_granularity"] = policy.action_granularity
         self.previous_action = np.zeros(3, dtype=np.float32)
 
     def __call__(
@@ -63,7 +82,14 @@ class TabularRLController:
             )
         ).astype(np.float32)
 
-        action = np.asarray(self.policy.greedy_action(policy_observation), dtype=float)
+        if isinstance(self.policy, GreedyPolicy):
+            policy_action = self.policy.greedy_action(policy_observation)
+        else:
+            policy_action, _ = self.policy.predict(
+                policy_observation,
+                deterministic=True,
+            )
+        action = np.asarray(policy_action, dtype=float)
         if (
             action.shape != (3,)
             or not np.isfinite(action).all()
