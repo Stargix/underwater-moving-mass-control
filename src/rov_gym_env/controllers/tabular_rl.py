@@ -11,9 +11,14 @@ from pathlib import Path
 
 import numpy as np
 
+from rov_gym_env.features import OBSERVATION_SIZE, tracking_errors
+
 
 class DiscreteTabularRL(ABC):
     """Shared epsilon-greedy discretizer and Q-table."""
+
+    STATE_SIZE = 10
+    CHECKPOINT_VERSION = 2
 
     def __init__(
         self,
@@ -48,13 +53,14 @@ class DiscreteTabularRL(ABC):
         ]
         self.rng = np.random.default_rng()
 
-    @staticmethod
-    def discretize_observation(observation):
+    def discretize_observation(self, observation):
         observation = np.asarray(observation, dtype=np.float32)
-        if observation.shape != (21,) or not np.isfinite(observation).all():
-            raise ValueError("observation must be a finite 21-vector")
+        if observation.shape != (OBSERVATION_SIZE,) or not np.isfinite(observation).all():
+            raise ValueError(
+                f"observation must be a finite {OBSERVATION_SIZE}-vector"
+            )
 
-        position_error = observation[15:18] - observation[0:3]
+        position_error, speed_error, heading_error = tracking_errors(observation)
         rail_position = float(np.clip(observation[13], -0.07, 0.07))
         rail_velocity = float(np.clip(observation[14], -0.2, 0.2))
 
@@ -64,7 +70,23 @@ class DiscreteTabularRL(ABC):
         )
         rail_position_bin = int(np.digitize(rail_position, (-0.04, -0.015, 0.015, 0.04)))
         rail_velocity_bin = int(np.digitize(rail_velocity, (-0.05, -0.01, 0.01, 0.05)))
-        return position_bins + (rail_position_bin, rail_velocity_bin)
+        speed_error_bin = int(np.digitize(speed_error, (-2.0, -0.5, 0.5, 2.0)))
+        heading_error_bin = int(np.digitize(heading_error, (-4.0, -1.0, 1.0, 4.0)))
+        action_values = np.linspace(-1.0, 1.0, self.action_granularity)
+        previous_action_bins = tuple(
+            int(np.argmin(np.abs(action_values - value)))
+            for value in observation[21:24]
+        )
+        return (
+            position_bins
+            + (
+                rail_position_bin,
+                rail_velocity_bin,
+                speed_error_bin,
+                heading_error_bin,
+            )
+            + previous_action_bins
+        )
 
     def values(self, state):
         if state not in self.q:
@@ -164,7 +186,9 @@ def save_controller(controller: DiscreteTabularRL, path: str | Path) -> None:
     """Save a tabular controller checkpoint without Python object serialization."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    states = np.asarray(list(controller.q), dtype=np.int64).reshape(-1, 5)
+    states = np.asarray(list(controller.q), dtype=np.int64).reshape(
+        -1, controller.STATE_SIZE
+    )
     q_values = (
         np.stack(list(controller.q.values()))
         if controller.q
@@ -173,7 +197,7 @@ def save_controller(controller: DiscreteTabularRL, path: str | Path) -> None:
     with path.open("wb") as checkpoint:
         np.savez_compressed(
             checkpoint,
-            format_version=np.asarray(1),
+            format_version=np.asarray(controller.CHECKPOINT_VERSION),
             algorithm=np.asarray(type(controller).__name__),
             alpha=np.asarray(controller.alpha),
             gamma=np.asarray(controller.gamma),
@@ -189,8 +213,10 @@ def save_controller(controller: DiscreteTabularRL, path: str | Path) -> None:
 def load_controller(path: str | Path) -> DiscreteTabularRL:
     """Load a tabular controller checkpoint created by :func:`save_controller`."""
     with np.load(path, allow_pickle=False) as checkpoint:
-        if int(checkpoint["format_version"].item()) != 1:
-            raise ValueError("Unsupported controller checkpoint version")
+        if int(checkpoint["format_version"].item()) != DiscreteTabularRL.CHECKPOINT_VERSION:
+            raise ValueError(
+                "Unsupported controller checkpoint version; retrain with the current state representation"
+            )
         algorithm = str(checkpoint["algorithm"].item())
         controller_type = CONTROLLER_TYPES.get(algorithm)
         if controller_type is None:
@@ -207,7 +233,11 @@ def load_controller(path: str | Path) -> DiscreteTabularRL:
         states = checkpoint["states"]
         q_values = checkpoint["q_values"]
         expected_shape = (len(states), len(controller.actions))
-        if states.ndim != 2 or states.shape[1] != 5 or q_values.shape != expected_shape:
+        if (
+            states.ndim != 2
+            or states.shape[1] != controller.STATE_SIZE
+            or q_values.shape != expected_shape
+        ):
             raise ValueError("Invalid state or Q-value shape in controller checkpoint")
         if not np.isfinite(q_values).all():
             raise ValueError("Controller checkpoint contains non-finite Q-values")

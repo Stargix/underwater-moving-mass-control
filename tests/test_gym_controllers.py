@@ -1,7 +1,9 @@
 import numpy as np
+import pytest
 
 from rov_gym_env import ROVTrajectoryEnv
 from rov_gym_env.controllers import (
+    DQNController,
     ExpectedSarsaController,
     QLearningController,
     SarsaController,
@@ -56,7 +58,7 @@ def test_action_granularity_creates_equal_values_per_dimension():
 
 
 def test_tabular_controller_checkpoint_round_trip(tmp_path):
-    observation = np.zeros(21, dtype=np.float32)
+    observation = np.zeros(24, dtype=np.float32)
 
     for controller_type in (
         QLearningController,
@@ -84,8 +86,11 @@ def test_tabular_policy_maps_gym_observation_and_actions_to_benchmark():
         action_granularity = 3
 
         def greedy_action(self, observation):
-            self.observation = observation
+            self.observations.append(observation)
             return np.array([-0.5, 0.25, 0.5], dtype=np.float32)
+
+        def __init__(self):
+            self.observations = []
 
     class Reference:
         def sample(self, time_s):
@@ -111,7 +116,7 @@ def test_tabular_policy_maps_gym_observation_and_actions_to_benchmark():
 
     assert reference.sampled_time == 2.0
     np.testing.assert_allclose(
-        policy.observation,
+        policy.observations[0],
         [
             1.0, 2.0, -3.0,
             0.1, 0.2, 0.3,
@@ -120,11 +125,30 @@ def test_tabular_policy_maps_gym_observation_and_actions_to_benchmark():
             0.01, 0.0,
             4.0, 5.0, -3.0,
             0.1, 0.2, 0.3,
+            0.0, 0.0, 0.0,
         ],
     )
     assert command.left == -0.5
     assert command.right == 0.25
     np.testing.assert_allclose(command.rail_position, 0.035)
+    np.testing.assert_array_equal(policy.observations[0][21:24], np.zeros(3))
+
+    controller(
+        {
+            "time_s": 2.0,
+            "position_world_m": np.array([1.0, 2.0, -3.0]),
+            "linear_velocity_world_m_s": np.array([0.1, 0.2, 0.3]),
+            "quaternion_wxyz": np.array([1.0, 0.0, 0.0, 0.0]),
+            "angular_velocity_body_rad_s": np.array([0.4, 0.5, 0.6]),
+            "rail_position_m": 0.01,
+            "rail_velocity_m_s": None,
+        },
+        reference,
+    )
+    np.testing.assert_allclose(
+        policy.observations[1][21:24],
+        [-0.5, 0.25, 0.5],
+    )
 
 
 def test_checkpoint_filename_identifies_training_configuration():
@@ -142,4 +166,67 @@ def test_checkpoint_filename_identifies_training_configuration():
     assert filename == (
         "q-learning_ep50_granularity5_alpha0.2_gamma0.9_epsilon0.3"
         "_decay0.95_min0.01.npz"
+    )
+
+
+def test_old_checkpoint_schema_is_rejected(tmp_path):
+    path = tmp_path / "old-controller.npz"
+    np.savez(path, format_version=np.asarray(1))
+
+    with pytest.raises(ValueError, match="current state representation"):
+        load_controller(path)
+
+
+def test_dqn_replay_training_and_checkpoint_round_trip(tmp_path):
+    import torch
+
+    torch.manual_seed(0)
+    controller = DQNController(
+        epsilon=0.0,
+        action_granularity=2,
+        hidden_size=8,
+        replay_capacity=4,
+        batch_size=2,
+        target_update_interval=1,
+    )
+    observation = np.zeros(24, dtype=np.float32)
+    observation[6] = 1.0
+    action = controller.greedy_action(observation)
+
+    assert controller.update(
+        observation,
+        action,
+        -1.0,
+        observation,
+        False,
+        False,
+    ) is None
+    loss = controller.update(
+        observation,
+        action,
+        -1.0,
+        observation,
+        True,
+        False,
+    )
+
+    assert loss is not None and np.isfinite(loss)
+    assert controller.training_steps == 1
+    assert len(controller.replay_buffer) == 2
+    for online, target in zip(
+        controller.online_network.parameters(),
+        controller.target_network.parameters(),
+        strict=True,
+    ):
+        torch.testing.assert_close(online, target)
+
+    path = tmp_path / "dqn.npz"
+    save_controller(controller, path)
+    restored = load_controller(path)
+
+    assert isinstance(restored, DQNController)
+    assert restored.hidden_size == 8
+    np.testing.assert_array_equal(
+        restored.greedy_action(observation),
+        controller.greedy_action(observation),
     )

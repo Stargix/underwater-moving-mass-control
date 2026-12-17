@@ -7,6 +7,7 @@ import numpy as np
 from gymnasium import spaces
 from scipy.spatial.transform import Rotation
 
+from rov_gym_env.features import OBSERVATION_SIZE, tracking_errors
 from rov_mjlab.params import load_config
 from rov_mjlab.references import StraightDepthManeuver
 from rov_mjlab.scenarios import Command
@@ -132,19 +133,20 @@ class ROVTrajectoryEnv(gym.Env):
             "ij,ij->i", self._path_segment_vectors, self._path_segment_vectors
         )
         self._trajectory_end = trajectory_points[-1]
+        self._previous_action = np.zeros(3, dtype=np.float32)
 
         # One normalized command in [-1, 1]:
         # [left thruster, right thruster, normalized rail target].
         self.action_space = spaces.Box(-1.0, 1.0, shape=(3,), dtype=np.float32)
 
-        # 21 values, matching the controller state types:
+        # 24 values:
         # position(3), world velocity(3), attitude quaternion(4),
         # body angular velocity(3), rail position/velocity(2),
-        # target position/velocity(6).
+        # target position/velocity(6), previous action(3).
         self.observation_space = spaces.Box(
             -np.inf,
             np.inf,
-            shape=(21,),
+            shape=(OBSERVATION_SIZE,),
             dtype=np.float32,
         )
 
@@ -152,6 +154,7 @@ class ROVTrajectoryEnv(gym.Env):
         super().reset(seed=seed)
         self._step_count = 0
         self.sim.reset()
+        self._previous_action.fill(0.0)
         target, target_velocity = self.reference.sample(0.0)
         target = np.asarray(target, dtype=np.float64)
         target_velocity = np.asarray(target_velocity, dtype=np.float64)
@@ -192,6 +195,21 @@ class ROVTrajectoryEnv(gym.Env):
         distance_to_endpoint = float(np.linalg.norm(position - self._trajectory_end))
         return distance_to_path, distance_to_endpoint
 
+    @staticmethod
+    def _tracking_reward(
+        observation: np.ndarray,
+        action: np.ndarray,
+    ) -> float:
+        position_error, error_speed, error_heading = tracking_errors(observation)
+        position_error = position_error / 0.04
+        action_change = action - observation[21:24]
+        return float(
+            -np.dot(position_error, position_error)
+            - 0.5 * error_speed**2
+            - 0.2 * error_heading**2
+            - 0.01 * np.dot(action_change, action_change)
+        )
+
     def _observation(self):
         state = self.sim.state()
         position = np.asarray(state["position_world_m"], dtype=np.float64)
@@ -219,6 +237,7 @@ class ROVTrajectoryEnv(gym.Env):
                 ],
                 target,
                 target_velocity,
+                self._previous_action,
             ]
         ).astype(np.float32)
 
@@ -269,10 +288,12 @@ class ROVTrajectoryEnv(gym.Env):
             )
         )
 
-        reward = -(distance_to_path + distance_to_endpoint)
-        if failure is not None:
-            reward -= 10.0
-
+        reward_observation = self._observation()
+        reward = self._tracking_reward(
+            reward_observation,
+            action,
+        )
+        self._previous_action = action.copy()
         observation = self._observation()
         info = {
             "distance_to_trajectory": distance,

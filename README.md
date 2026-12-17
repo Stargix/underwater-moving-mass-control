@@ -185,7 +185,43 @@ normalized motor and rail actions to the vehicle commands. It requires the
 two-thruster moving-mass profile used for training; it is not compatible with
 the default eight-thruster BlueROV2 profile.
 
-The Gym reward is the negative sum of distance to the trajectory and distance
-to its endpoint; simulation failures retain a `-10` penalty. Array trajectories
-use exact line-segment projections, while other references are sampled at the
-simulator's control rate to compute distance to their path.
+The Gym reward uses only the current observation, current action, and previous
+action. Each 3D position-error component is scaled by 0.04 m, along-track speed
+error by 0.05 m/s, and wrapped heading error by 15 degrees; their squared
+penalties are weighted by 1, 0.5, and 0.2. An action-change penalty has weight
+0.01. Heading error is skipped when the target has negligible horizontal
+velocity. The full trajectory is not needed to calculate this reward. The
+tabular state now includes position error, rail position and velocity,
+along-track speed error, heading error, and the previous action. Existing
+checkpoints with the old state layout must be retrained.
+
+To train with varied benchmark trajectories and experience replay:
+
+```bash
+uv run python src/rov_gym_env/train_benchmark_rl.py --episodes 20 --seed 7
+```
+
+Each episode samples a registered benchmark case and randomizes its speed and
+applicable maneuver parameters within the default 20% range. The Q-learning
+trainer stores transitions in a bounded replay buffer and samples batches for
+off-policy updates. Use `--cases` to select benchmark types, `--variation` to
+change the randomization range, and `--batch-size` / `--replay-capacity` to
+adjust replay. The saved checkpoint filename records these settings and the
+training hyperparameters.
+
+The same benchmark pipeline also supports a neural DQN model. It uses the same
+observation, reward, action grid and randomized references, with a neural
+Q-function, replay buffer and target network:
+
+```bash
+uv run python src/rov_gym_env/train_benchmark_rl.py --algorithm dqn --episodes 20 --seed 7
+```
+
+Run the saved DQN greedily in MuJoCo and generate a viewer-compatible trial:
+
+```bash
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-only --controller dqn-rl --controller-checkpoint outputs/controllers/dqn_all-benchmarks_ep20_granularity3_variation0.2_batch32_replay10000_seed7_lr0.001_hidden128_target250_gamma0.95_epsilon0.25_decay0.98_min0.02.npz --viewer
+```
+
+For a quick single-trajectory training and greedy-evaluation run, use
+`uv run python src/rov_gym_env/test_gym_env.py --algorithm dqn`.

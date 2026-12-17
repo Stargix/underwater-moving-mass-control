@@ -1,8 +1,9 @@
-"""Train and test a simple tabular RL controller with the ROV Gym environment.
+"""Train and test a Gym RL controller with the ROV environment.
 
 Run from the repository root:
     uv run python src/rov_gym_env/test_gym_env.py
     uv run python src/rov_gym_env/test_gym_env.py --algorithm sarsa
+    uv run python src/rov_gym_env/test_gym_env.py --algorithm dqn
 """
 
 import argparse
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rov_gym_env import ROVTrajectoryEnv
 from rov_gym_env.controllers import (
+    DQNController,
     ExpectedSarsaController,
     QLearningController,
     SarsaController,
@@ -34,7 +36,19 @@ def make_controller(
     epsilon=0.25,
     epsilon_decay=0.98,
     epsilon_min=0.02,
+    learning_rate=1e-3,
+    hidden_size=128,
 ):
+    if name == "dqn":
+        return DQNController(
+            gamma=gamma,
+            epsilon=epsilon,
+            epsilon_decay=epsilon_decay,
+            epsilon_min=epsilon_min,
+            action_granularity=action_granularity,
+            learning_rate=learning_rate,
+            hidden_size=hidden_size,
+        )
     controllers = {
         "q-learning": QLearningController,
         "sarsa": SarsaController,
@@ -62,8 +76,18 @@ def checkpoint_filename(
     epsilon: float,
     epsilon_decay: float,
     epsilon_min: float,
+    learning_rate: float = 1e-3,
+    hidden_size: int = 128,
 ) -> str:
     """Build a readable checkpoint name from the training configuration."""
+    if algorithm == "dqn":
+        return (
+            f"dqn_ep{episodes}_granularity{action_granularity}"
+            f"_hidden{hidden_size}_lr{learning_rate:g}"
+            f"_gamma{gamma:g}_epsilon{epsilon:g}"
+            f"_decay{epsilon_decay:g}_min{epsilon_min:g}"
+            "_batch32_replay10000_target250.npz"
+        )
     return (
         f"{algorithm}_ep{episodes}_granularity{action_granularity}"
         f"_alpha{alpha:g}_gamma{gamma:g}_epsilon{epsilon:g}"
@@ -75,7 +99,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--algorithm",
-        choices=("q-learning", "sarsa", "expected-sarsa"),
+        choices=("q-learning", "sarsa", "expected-sarsa", "dqn"),
         default="q-learning",
     )
     parser.add_argument("--episodes", type=int, default=20)
@@ -84,6 +108,8 @@ def main():
     parser.add_argument("--epsilon", type=float, default=0.25, help="initial exploration rate")
     parser.add_argument("--epsilon-decay", type=float, default=0.98)
     parser.add_argument("--epsilon-min", type=float, default=0.02)
+    parser.add_argument("--learning-rate", type=float, default=1e-3)
+    parser.add_argument("--hidden-size", type=int, default=128)
     parser.add_argument(
         "--load-controller",
         type=Path,
@@ -129,6 +155,8 @@ def main():
             epsilon=args.epsilon,
             epsilon_decay=args.epsilon_decay,
             epsilon_min=args.epsilon_min,
+            learning_rate=args.learning_rate,
+            hidden_size=args.hidden_size,
         )
     )
     if args.load_controller:
@@ -174,6 +202,8 @@ def main():
                 epsilon=args.epsilon,
                 epsilon_decay=args.epsilon_decay,
                 epsilon_min=args.epsilon_min,
+                learning_rate=args.learning_rate,
+                hidden_size=args.hidden_size,
             )
         )
         save_controller(controller, save_path)
@@ -190,7 +220,7 @@ def main():
             break
 
     print(
-        f"Algorithm: {args.algorithm}, "
+        f"Algorithm: {type(controller).__name__}, "
         f"test reward={total_reward:.2f}, "
         f"final_error={info['distance_to_trajectory']:.3f} m"
     )

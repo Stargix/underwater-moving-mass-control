@@ -26,7 +26,7 @@ from .sim.cpu_backend import CpuROV
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "configs" / "bluerov2_reference.yaml"
 TRACK_CONTROLLERS = (
-    "cascade", "tabular-rl", "cascade_vertical_006", "cascade_vertical_008", "cascade_full_rail",
+    "cascade", "tabular-rl", "dqn-rl", "cascade_vertical_006", "cascade_vertical_008", "cascade_full_rail",
     "cascade_full_rail_preview_15", "cascade_full_rail_preview_30", "mpc",
     "slew_only_mpc", "calibrated_rail_mpc", "offline_slew_mpc",
     "offline_calibrated_mpc", "offline_generic_rail_mpc", "nmpc",
@@ -229,16 +229,16 @@ def preflight(args: argparse.Namespace) -> int:
 
 def _make_track_controller(name: str, vehicle, checkpoint: Path | None = None):
     """Create one registered controller or controller-study variant."""
-    if name == "tabular-rl":
+    if name in {"tabular-rl", "dqn-rl"}:
         if checkpoint is None:
-            raise ValueError("--controller-checkpoint is required for tabular-rl")
+            raise ValueError(f"--controller-checkpoint is required for {name}")
         from rov_gym_env.controllers import load_controller
 
         from .controllers.tabular_rl import TabularRLController
 
         return TabularRLController(load_controller(checkpoint), vehicle, checkpoint)
     if checkpoint is not None:
-        raise ValueError("--controller-checkpoint can only be used with tabular-rl")
+        raise ValueError("--controller-checkpoint can only be used with an RL controller")
 
     from .controllers import (
         adaptive_rail,
@@ -421,7 +421,7 @@ def main() -> int:
     p.add_argument(
         "--controller-checkpoint",
         type=Path,
-        help="Saved tabular RL checkpoint (required with --controller tabular-rl)",
+        help="Saved RL checkpoint (required with --controller tabular-rl or dqn-rl)",
     )
     p.add_argument("--speed", type=float, metavar="M/S", help="Retime the same spatial trajectory")
     p.add_argument("--duration", type=float)

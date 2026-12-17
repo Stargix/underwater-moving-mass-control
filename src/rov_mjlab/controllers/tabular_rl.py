@@ -1,4 +1,4 @@
-"""Adapter for running a saved Gym tabular policy in benchmark trials."""
+"""Adapter for running a saved discrete Gym RL policy in benchmark trials."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class GreedyPolicy(Protocol):
 
 
 class TabularRLController:
-    """Use a Gym tabular policy through the benchmark controller interface."""
+    """Use a Gym discrete policy through the benchmark controller interface."""
 
     def __init__(self, policy: GreedyPolicy, vehicle: ROVCfg, checkpoint: str | Path):
         if len(vehicle.thrusters) != 2 or vehicle.moving_mass <= 0:
@@ -33,6 +33,7 @@ class TabularRLController:
             "checkpoint": str(Path(checkpoint).resolve()),
             "action_granularity": policy.action_granularity,
         }
+        self.previous_action = np.zeros(3, dtype=np.float32)
 
     def __call__(
         self, observation: dict, reference: ReferenceTrajectory
@@ -58,6 +59,7 @@ class TabularRLController:
                 [rail_position, rail_velocity],
                 target_position,
                 target_velocity,
+                self.previous_action,
             )
         ).astype(np.float32)
 
@@ -69,6 +71,7 @@ class TabularRLController:
             or np.any(action > 1.0)
         ):
             raise ValueError("Tabular RL policy must return a finite action in [-1, 1]^3")
+        self.previous_action = action.astype(np.float32)
         low, high = self.vehicle.rail_range
         rail_target = low + (float(action[2]) + 1.0) * 0.5 * (high - low)
         return Command(
