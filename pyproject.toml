@@ -15,6 +15,8 @@ dependencies = [
   "matplotlib>=3.9",
   "gymnasium>=1.4.0",
   "stable-baselines3>=2.9.2",
+  "torch",
+  "torchvision",
 ]
 
 [project.optional-dependencies]
@@ -24,12 +26,21 @@ dev = ["pytest>=8.0", "ruff>=0.11"]
 [project.scripts]
 rov-sim = "rov_mjlab.cli:main"
 
+[[tool.uv.index]]
+name = "pytorch-cu134"
+url = "https://download.pytorch.org/whl/cu134"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu134" }
+torchvision = { index = "pytorch-cu134" }
+
 [build-system]
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/rov_mjlab"]
+packages = ["src/rov_mjlab", "src/rov_gym_env"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

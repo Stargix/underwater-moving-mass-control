@@ -26,7 +26,7 @@ from .sim.cpu_backend import CpuROV
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "configs" / "bluerov2_reference.yaml"
 TRACK_CONTROLLERS = (
-    "cascade", "cascade_vertical_006", "cascade_vertical_008", "cascade_full_rail",
+    "cascade", "tabular-rl", "cascade_vertical_006", "cascade_vertical_008", "cascade_full_rail",
     "cascade_full_rail_preview_15", "cascade_full_rail_preview_30", "mpc",
     "slew_only_mpc", "calibrated_rail_mpc", "offline_slew_mpc",
     "offline_calibrated_mpc", "offline_generic_rail_mpc", "nmpc",
@@ -227,10 +227,28 @@ def preflight(args: argparse.Namespace) -> int:
     return 0
 
 
-def _make_track_controller(name: str, vehicle):
+def _make_track_controller(name: str, vehicle, checkpoint: Path | None = None):
     """Create one registered controller or controller-study variant."""
-    from .controllers import adaptive_rail, cascade, independent_tuning
-    from .controllers import mpc, nmpc, rail_horizon_sensitivity, weight_sensitivity
+    if name == "tabular-rl":
+        if checkpoint is None:
+            raise ValueError("--controller-checkpoint is required for tabular-rl")
+        from rov_gym_env.controllers import load_controller
+
+        from .controllers.tabular_rl import TabularRLController
+
+        return TabularRLController(load_controller(checkpoint), vehicle, checkpoint)
+    if checkpoint is not None:
+        raise ValueError("--controller-checkpoint can only be used with tabular-rl")
+
+    from .controllers import (
+        adaptive_rail,
+        cascade,
+        independent_tuning,
+        mpc,
+        nmpc,
+        rail_horizon_sensitivity,
+        weight_sensitivity,
+    )
 
     factories = {
         "cascade": cascade.CascadeController,
@@ -290,7 +308,9 @@ def track(args: argparse.Namespace) -> int:
     duration = args.duration
     if duration is None:
         duration = grid_aligned_duration(reference.duration_s, cfg.control_hz)
-    controller = _make_track_controller(args.controller, cfg)
+    controller = _make_track_controller(
+        args.controller, cfg, args.controller_checkpoint
+    )
     controller_name = (
         "cascade_maneuver_benchmark_v5" if args.controller == "cascade" else args.controller
     )
@@ -397,6 +417,11 @@ def main() -> int:
         choices=TRACK_CONTROLLERS,
         default="cascade",
         help="Controller factory/variant to use (default: cascade)",
+    )
+    p.add_argument(
+        "--controller-checkpoint",
+        type=Path,
+        help="Saved tabular RL checkpoint (required with --controller tabular-rl)",
     )
     p.add_argument("--speed", type=float, metavar="M/S", help="Retime the same spatial trajectory")
     p.add_argument("--duration", type=float)

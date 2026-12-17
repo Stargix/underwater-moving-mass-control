@@ -160,4 +160,32 @@ Third-party licenses and asset attribution are documented in
 
 ## Reinforcement learning environment
 
-In progress...
+Train a tabular Gym controller and save its final Q-table under
+`outputs/controllers/`. The default filename includes the algorithm, episode
+count, action granularity, learning rate, discount factor and epsilon schedule:
+
+```bash
+uv run python src/rov_gym_env/test_gym_env.py --algorithm q-learning
+```
+
+For the default training settings, this saves
+`q-learning_ep20_granularity3_alpha0.3_gamma0.95_epsilon0.25_decay0.98_min0.02.npz`.
+Use `--alpha`, `--gamma`, `--epsilon`, `--epsilon-decay`, and `--epsilon-min`
+to vary training parameters. `--save-controller PATH` overrides the generated
+filename. Run a saved greedy policy on a benchmark trajectory and open the
+saved trial in the viewer:
+
+```bash
+uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-only --controller tabular-rl --controller-checkpoint outputs/controllers/q-learning_ep20_granularity3_alpha0.3_gamma0.95_epsilon0.25_decay0.98_min0.02.npz --viewer
+```
+
+`--case` accepts the same benchmark cases as other tracking controllers. The RL
+adapter rebuilds the Gym observation from benchmark measurements and maps its
+normalized motor and rail actions to the vehicle commands. It requires the
+two-thruster moving-mass profile used for training; it is not compatible with
+the default eight-thruster BlueROV2 profile.
+
+The Gym reward is the negative sum of distance to the trajectory and distance
+to its endpoint; simulation failures retain a `-10` penalty. Array trajectories
+use exact line-segment projections, while other references are sampled at the
+simulator's control rate to compute distance to their path.
