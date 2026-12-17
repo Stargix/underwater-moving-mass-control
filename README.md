@@ -206,8 +206,10 @@ applicable maneuver parameters within the default 20% range. The Q-learning
 trainer stores transitions in a bounded replay buffer and samples batches for
 off-policy updates. Use `--cases` to select benchmark types, `--variation` to
 change the randomization range, and `--batch-size` / `--replay-capacity` to
-adjust replay. The saved checkpoint filename records these settings and the
-training hyperparameters.
+adjust replay. A live figure shows per-episode reward and length, with the
+selected algorithm and training settings in its title. Use `--plot-update-steps`
+to adjust refresh frequency or `--no-plot` for a headless run. The saved
+checkpoint filename records these settings and the training hyperparameters.
 
 The same benchmark pipeline also supports a neural DQN model. It uses the same
 observation, reward, action grid and randomized references, with a neural
@@ -225,6 +227,8 @@ uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth
 
 For a quick single-trajectory training and greedy-evaluation run, use
 `uv run python src/rov_gym_env/test_gym_env.py --algorithm dqn`.
+This script also plots live episode reward and length during training and
+accepts `--plot-update-steps` and `--no-plot`.
 
 To try a continuous-action policy, train PPO on a selected benchmark case:
 
@@ -235,7 +239,10 @@ uv run python src/rov_gym_env/train_ppo.py --case depth-only --total-timesteps 1
 The script saves a Stable-Baselines3 ZIP model under `outputs/controllers/`
 and runs one deterministic Gym evaluation episode. It uses PPO's continuous
 `[-1, 1]^3` action distribution for the two thrusters and normalized rail
-target. The saved model can also run through the benchmark simulator and viewer:
+target. A live figure updates with episode rewards and lengths during training;
+its title displays the case and PPO parameters. Use `--plot-update-steps` to
+change the refresh interval or `--no-plot` for a headless run. The saved model
+can also run through the benchmark simulator and viewer:
 
 ```bash
 uv run rov-sim track --config configs/thibault_rov_provisional.yaml --case depth-only --controller ppo-rl --controller-checkpoint outputs/controllers/ppo_depth-only_steps10000_lr0.0003_gamma0.99_seed0_nsteps512_batch64.zip --viewer

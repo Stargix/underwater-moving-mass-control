@@ -13,16 +13,78 @@ from pathlib import Path
 import numpy as np
 import torch
 from stable_baselines3 import PPO
+from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.monitor import Monitor
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rov_gym_env import ROVTrajectoryEnv
+from rov_gym_env.training_progress import TrainingProgressPlot
 from rov_mjlab.params import load_config
 from rov_mjlab.references import MANEUVER_BENCHMARK_CASES, make_maneuver_benchmark
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "configs" / "thibault_rov_provisional.yaml"
+
+
+def training_plot_title(args: argparse.Namespace) -> str:
+    return (
+        f"PPO training | case={args.case} | timesteps={args.total_timesteps} "
+        f"| lr={args.learning_rate:g} | gamma={args.gamma:g} "
+        f"| seed={args.seed} | n_steps={args.n_steps} "
+        f"| batch_size={args.batch_size}"
+    )
+
+
+class TrainingProgressCallback(BaseCallback):
+    """Plot completed-episode rewards and lengths while PPO learns."""
+
+    def __init__(
+        self,
+        title: str,
+        *,
+        update_interval: int = 250,
+        enabled: bool = True,
+    ):
+        super().__init__(verbose=0)
+        if update_interval < 1:
+            raise ValueError("update_interval must be positive")
+        self.progress_plot = TrainingProgressPlot(
+            title,
+            update_interval=update_interval,
+            enabled=enabled,
+        )
+        self.update_interval = update_interval
+        self._last_plot_timestep = 0
+
+    def _on_training_start(self) -> None:
+        self.progress_plot.start()
+
+    def _on_step(self) -> bool:
+        for info in self.locals["infos"]:
+            episode = info.get("episode")
+            if episode is not None:
+                self.progress_plot.add_episode(episode["r"], episode["l"])
+
+        if (
+            self.progress_plot.enabled
+            and self.num_timesteps - self._last_plot_timestep >= self.update_interval
+        ):
+            self.progress_plot.refresh(
+                f"progress: {self.num_timesteps:,} timesteps",
+                force=True,
+            )
+            self._last_plot_timestep = self.num_timesteps
+        return True
+
+    def _on_training_end(self) -> None:
+        self.progress_plot.refresh(
+            f"progress: {self.num_timesteps:,} timesteps",
+            force=True,
+        )
+
+    def show_final(self) -> None:
+        self.progress_plot.show_final()
 
 
 def checkpoint_filename(
@@ -64,7 +126,15 @@ def train(args: argparse.Namespace) -> Path:
         verbose=1,
         device="cpu",
     )
-    model.learn(total_timesteps=args.total_timesteps)
+    progress_callback = TrainingProgressCallback(
+        training_plot_title(args),
+        update_interval=args.plot_update_steps,
+        enabled=not args.no_plot,
+    )
+    model.learn(
+        total_timesteps=args.total_timesteps,
+        callback=progress_callback,
+    )
     training_env.close()
 
     save_path = args.save_controller or (
@@ -106,6 +176,7 @@ def train(args: argparse.Namespace) -> Path:
         f"final_error={info['distance_to_trajectory']:.3f} m"
     )
     evaluation_env.close()
+    progress_callback.show_final()
     return save_path
 
 
@@ -119,6 +190,17 @@ def main() -> None:
     parser.add_argument("--n-steps", type=int, default=512)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--max-episode-steps", type=int)
+    parser.add_argument(
+        "--plot-update-steps",
+        type=int,
+        default=250,
+        help="minimum timesteps between live figure refreshes",
+    )
+    parser.add_argument(
+        "--no-plot",
+        action="store_true",
+        help="disable the live training figure",
+    )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--save-controller", type=Path)
     args = parser.parse_args()
@@ -135,6 +217,8 @@ def main() -> None:
         parser.error("--gamma must be in [0, 1]")
     if args.max_episode_steps is not None and args.max_episode_steps < 1:
         parser.error("--max-episode-steps must be positive")
+    if args.plot_update_steps < 1:
+        parser.error("--plot-update-steps must be positive")
 
     train(args)
 

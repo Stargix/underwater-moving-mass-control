@@ -17,6 +17,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from rov_gym_env import DQNController, QLearningController, ROVTrajectoryEnv, save_controller
+from rov_gym_env.training_progress import TrainingProgressPlot
 from rov_mjlab.params import load_config
 from rov_mjlab.references import (
     MANEUVER_BENCHMARK_CASES,
@@ -144,8 +145,31 @@ def train(args: argparse.Namespace) -> Path:
             action_granularity=args.action_granularity,
         )
     controller.rng = np.random.default_rng(args.seed)
+    if algorithm == "dqn":
+        algorithm_parameters = (
+            f"lr={args.learning_rate:g}, hidden={args.hidden_size}, "
+            f"target={args.target_update_interval}, gamma={args.gamma:g}, "
+            f"epsilon={args.epsilon:g}/{args.epsilon_decay:g}/{args.epsilon_min:g}"
+        )
+    else:
+        algorithm_parameters = (
+            f"alpha={args.alpha:g}, gamma={args.gamma:g}, "
+            f"epsilon={args.epsilon:g}/{args.epsilon_decay:g}/{args.epsilon_min:g}"
+        )
+    cases_title = ",".join(args.cases) if len(args.cases) <= 3 else f"{len(args.cases)} cases"
+    progress_plot = TrainingProgressPlot(
+        f"{algorithm.upper()} training | cases={cases_title} | episodes={args.episodes} "
+        f"| granularity={args.action_granularity} | variation={args.variation:g} "
+        f"| batch={args.batch_size} | replay={args.replay_capacity} | seed={args.seed} "
+        f"| {algorithm_parameters}",
+        update_interval=getattr(args, "plot_update_steps", 250),
+        enabled=not getattr(args, "no_plot", True),
+    )
+    progress_plot.start()
     replay: list[Transition] = []
     replay_cursor = 0
+    total_training_steps = 0
+    last_plot_step = 0
 
     for episode in range(args.episodes):
         case = args.cases[int(rng.integers(len(args.cases)))]
@@ -190,11 +214,28 @@ def train(args: argparse.Namespace) -> Path:
 
             total_reward += reward
             transitions += 1
+            total_training_steps += 1
             observation = next_observation
+            if (
+                total_training_steps - last_plot_step
+                >= getattr(args, "plot_update_steps", 250)
+            ):
+                progress_plot.refresh(
+                    f"episode {episode + 1}/{args.episodes}, "
+                    f"step {transitions}, total steps {total_training_steps:,}"
+                )
+                last_plot_step = total_training_steps
             if terminated or truncated:
                 break
 
         env.close()
+        progress_plot.add_episode(total_reward, transitions)
+        progress_plot.refresh(
+            f"episode {episode + 1}/{args.episodes}, "
+            f"total steps {total_training_steps:,}",
+            force=True,
+        )
+        last_plot_step = total_training_steps
         controller.decay_epsilon()
         replay_size = (
             len(controller.replay_buffer)
@@ -233,6 +274,7 @@ def train(args: argparse.Namespace) -> Path:
     )
     save_controller(controller, save_path)
     print(f"Saved controller: {save_path}")
+    progress_plot.show_final()
     return save_path
 
 
@@ -266,6 +308,12 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--replay-capacity", type=int, default=10000)
     parser.add_argument("--max-episode-steps", type=int)
+    parser.add_argument("--plot-update-steps", type=int, default=250)
+    parser.add_argument(
+        "--no-plot",
+        action="store_true",
+        help="disable the live training figure",
+    )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--save-controller", type=Path)
     args = parser.parse_args()
@@ -278,6 +326,8 @@ def main() -> None:
         parser.error("--replay-capacity must be at least --batch-size, both positive")
     if args.max_episode_steps is not None and args.max_episode_steps < 1:
         parser.error("--max-episode-steps must be positive")
+    if args.plot_update_steps < 1:
+        parser.error("--plot-update-steps must be positive")
     if not 0.0 <= args.variation < 1.0:
         parser.error("--variation must be in [0, 1)")
 

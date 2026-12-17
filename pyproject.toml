@@ -17,6 +17,8 @@ dependencies = [
   "stable-baselines3>=2.9.2",
   "torch",
   "torchvision",
+  "ipython>=9.17.1",
+  "pygame>=2.6.1",
 ]
 
 [project.optional-dependencies]

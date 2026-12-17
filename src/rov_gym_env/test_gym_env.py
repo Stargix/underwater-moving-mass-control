@@ -23,6 +23,7 @@ from rov_gym_env.controllers import (
     load_controller,
     save_controller,
 )
+from rov_gym_env.training_progress import TrainingProgressPlot
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -110,6 +111,12 @@ def main():
     parser.add_argument("--epsilon-min", type=float, default=0.02)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--hidden-size", type=int, default=128)
+    parser.add_argument("--plot-update-steps", type=int, default=250)
+    parser.add_argument(
+        "--no-plot",
+        action="store_true",
+        help="disable the live training figure",
+    )
     parser.add_argument(
         "--load-controller",
         type=Path,
@@ -131,6 +138,8 @@ def main():
         parser.error("--episodes must be at least 1")
     if args.action_granularity < 2:
         parser.error("--action-granularity must be at least 2")
+    if args.plot_update_steps < 1:
+        parser.error("--plot-update-steps must be positive")
 
     trajectory = np.array(
         [
@@ -162,9 +171,29 @@ def main():
     if args.load_controller:
         print(f"Loaded controller: {type(controller).__name__} ({args.load_controller})")
     else:
+        if args.algorithm == "dqn":
+            algorithm_parameters = (
+                f"lr={args.learning_rate:g}, hidden={args.hidden_size}, "
+                "batch=32, replay=10000, target=250"
+            )
+        else:
+            algorithm_parameters = f"alpha={args.alpha:g}"
+        progress_plot = TrainingProgressPlot(
+            f"{args.algorithm.upper()} training | fixed trajectory "
+            f"| episodes={args.episodes} | granularity={args.action_granularity} "
+            f"| gamma={args.gamma:g} | epsilon={args.epsilon:g}/"
+            f"{args.epsilon_decay:g}/{args.epsilon_min:g} | seed=0 "
+            f"| {algorithm_parameters}",
+            update_interval=args.plot_update_steps,
+            enabled=not args.no_plot,
+        )
+        progress_plot.start()
+        total_training_steps = 0
+        last_plot_step = 0
         for episode in range(args.episodes):
             observation, _ = env.reset(seed=episode)
             total_reward = 0.0
+            episode_steps = 0
 
             while True:
                 action = controller.act(observation, explore=True)
@@ -178,10 +207,25 @@ def main():
                     truncated,
                 )
                 total_reward += reward
+                episode_steps += 1
+                total_training_steps += 1
                 observation = next_observation
+                if total_training_steps - last_plot_step >= args.plot_update_steps:
+                    progress_plot.refresh(
+                        f"episode {episode + 1}/{args.episodes}, "
+                        f"step {episode_steps}, total steps {total_training_steps:,}"
+                    )
+                    last_plot_step = total_training_steps
                 if terminated or truncated:
                     break
 
+            progress_plot.add_episode(total_reward, episode_steps)
+            progress_plot.refresh(
+                f"episode {episode + 1}/{args.episodes}, "
+                f"total steps {total_training_steps:,}",
+                force=True,
+            )
+            last_plot_step = total_training_steps
             controller.decay_epsilon()
             print(
                 f"Episode {episode + 1:3d}: "
@@ -225,6 +269,8 @@ def main():
         f"final_error={info['distance_to_trajectory']:.3f} m"
     )
     env.close()
+    if not args.load_controller:
+        progress_plot.show_final()
 
 
 if __name__ == "__main__":

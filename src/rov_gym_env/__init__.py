@@ -10,7 +10,7 @@ from .controllers import (
     save_controller,
 )
 from .rov_gym_env import ROVTrajectoryEnv
-from .rov_gym_env_backup import view_policy
+from .references.rov_gym_env_backup import view_policy
 
 __all__ = [
     "DQLController",
